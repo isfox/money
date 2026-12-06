@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>钱袋 · 房贷与资金管理</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<style>
+:root{
+  --bg:#f4f6fb; --card:#ffffff; --text:#111827; --muted:#6b7280; --faint:#9ca3af;
+  --primary:#4f46e5; --primary-2:#6366f1; --primary-soft:#eef2ff;
+  --green:#059669; --green-soft:#ecfdf5;
+  --orange:#ea580c; --orange-soft:#fff7ed;
+  --red:#dc2626; --line:#e8ebf1; --shadow:0 6px 24px rgba(17,24,39,.06);
+  --radius:18px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  font-size:15px; line-height:1.5; padding-bottom:calc(84px + env(safe-area-inset-bottom));
+}
+#app{max-width:560px;margin:0 auto;padding:0 16px}
+header{display:flex;align-items:center;justify-content:space-between;padding:22px 2px 14px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#6366f1,#4338ca);display:grid;place-items:center;color:#fff;font-weight:800;font-size:19px;box-shadow:0 4px 12px rgba(79,70,229,.28)}
+.brand h1{font-size:19px;margin:0;letter-spacing:.5px}
+.brand p{margin:0;font-size:11px;color:var(--faint);letter-spacing:.6px}
+.icon-btn{border:0;background:transparent;color:var(--muted);font-size:19px;padding:6px 8px;cursor:pointer;border-radius:10px}
+.icon-btn:active{background:#e8eaf3}
+
+.card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
+.card.tight{padding:14px 16px}
+.section-title{font-size:13px;font-weight:700;color:var(--muted);margin:24px 2px 10px;display:flex;align-items:center;justify-content:space-between}
+.section-title .link{font-size:12px;color:var(--primary);font-weight:600;cursor:pointer}
+
+.hero{background:linear-gradient(135deg,#4f46e5,#3730a3);color:#fff;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.07);right:-70px;top:-90px}
+.hero .label{font-size:12px;opacity:.8}
+.hero .amount{font-size:34px;font-weight:800;letter-spacing:-.8px;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.hero .sub{font-size:12px;opacity:.78}
+.hero .split{display:flex;gap:10px;margin-top:18px;position:relative;z-index:1}
+.hero .split>div{flex:1;background:rgba(255,255,255,.13);border-radius:12px;padding:10px 12px}
+.hero .split .k{font-size:11px;opacity:.8}
+.hero .split .v{font-size:16px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:6px;background:rgba(255,255,255,.2);margin-top:16px;overflow:hidden}
+.bar>i{display:block;height:100%;background:#fff;border-radius:6px;transition:width .4s}
+
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stat{background:var(--card);border-radius:16px;padding:14px 16px;box-shadow:var(--shadow)}
+.stat .k{font-size:11px;color:var(--muted)}
+.stat .v{font-size:19px;font-weight:750;margin-top:4px;font-variant-numeric:tabular-nums}
+.stat .v.small{font-size:16px}
+
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .l{min-width:0;flex:1}
+.row .t{font-weight:650;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .d{font-size:11px;color:var(--muted);margin-top:2px}
+.row .r{text-align:right;flex-shrink:0}
+.row .rv{font-weight:750;font-variant-numeric:tabular-nums}
+.row .rd{font-size:11px;color:var(--faint);margin-top:2px}
+
+.btn{border:0;border-radius:12px;padding:11px 16px;font-size:14px;font-weight:650;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.primary{background:var(--primary);color:#fff}
+.btn.primary:active{background:#4338ca}
+.btn.ghost{background:var(--primary-soft);color:var(--primary)}
+.btn.ghost:active{background:#e0e7ff}
+.btn.line{background:#fff;color:var(--text);border:1px solid var(--line)}
+.btn.danger{background:#fef2f2;color:var(--red)}
+.btn.sm{padding:8px 12px;font-size:12px;border-radius:10px}
+.btn.full{width:100%}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 4px}
+
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field.full{grid-column:1/-1}
+.field label{font-size:12px;color:var(--muted);font-weight:600}
+.field input,.field select{
+  width:100%;border:1px solid var(--line);background:#fbfcfe;border-radius:11px;
+  padding:10px 11px;font-size:14px;font-family:inherit;color:var(--text);outline:none;
+}
+.field input:focus,.field select:focus{border-color:var(--primary);background:#fff}
+.ym-row{display:flex;gap:10px}
+.ym-row select{flex:1;min-width:0;font-size:14px}
+.hint{font-size:11px;color:var(--faint);line-height:1.6;margin-top:10px}
+
+.tag{display:inline-block;font-size:10px;padding:2px 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-weight:700;margin-left:6px;vertical-align:middle}
+.tag.g{background:var(--green-soft);color:var(--green)}
+.tag.o{background:var(--orange-soft);color:var(--orange)}
+.empty{text-align:center;padding:38px 18px;color:var(--muted)}
+.empty .em{font-size:40px;margin-bottom:10px}
+.empty h3{margin:0 0 6px;color:var(--text);font-size:16px}
+.empty p{font-size:12px;margin:0 0 18px}
+
+.event-item{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.event-item:last-child{border-bottom:0}
+.event-ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:15px;flex-shrink:0}
+.event-ico.rate{background:var(--primary-soft);color:var(--primary)}
+.event-ico.prepay{background:var(--orange-soft);color:var(--orange)}
+.event-item .ei{flex:1;min-width:0}
+.event-item .et{font-size:13px;font-weight:650}
+.event-item .ed{font-size:11px;color:var(--muted);margin-top:2px}
+
+.tbl-wrap{overflow-x:auto;margin:0 -4px}
+table{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{text-align:right;color:var(--muted);font-weight:600;font-size:11px;padding:8px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left;padding-left:8px}
+td{text-align:right;padding:9px 8px;border-bottom:1px solid #f1f3f7}
+tr.past td{color:var(--faint)}
+tr.now td{background:#fffbeb;font-weight:650}
+tr:last-child td{border-bottom:0}
+.mini{font-size:10px;color:var(--orange);display:block}
+
+.tabbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  display:flex;padding:8px 12px calc(8px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;
+  border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(17,24,39,.05)
+}
+.tabbar button{flex:1;border:0;background:transparent;color:var(--faint);font-family:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:4px}
+.tabbar button .ic{font-size:20px;line-height:1}
+.tabbar button.on{color:var(--primary);font-weight:700}
+
+.mask{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.sheet-head h3{margin:0;font-size:17px}
+.sheet-foot{display:flex;gap:10px;margin-top:20px}
+.sheet-foot .btn{flex:1}
+.sheet-body .form-grid{grid-template-columns:1fr 1fr}
+
+.banner{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:14px;padding:11px 13px;font-size:12px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.banner span{flex:1}
+.note{font-size:11px;color:var(--faint);margin-top:8px;line-height:1.6}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;background:#111827;color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="logo">¥</div>
+      <div><h1>钱袋</h1><p>房贷与资金管理</p></div>
+    </div>
+    <button class="icon-btn" data-action="settings" title="设置">⚙</button>
+  </header>
+  <main id="main"></main>
+</div>
+<div id="modal-root"></div>
+<div class="toast" id="toast"></div>
+<nav class="tabbar">
+  <button data-tab="overview"><span class="ic">▦</span>总览</button>
+  <button data-tab="mortgage"><span class="ic">⌂</span>房贷</button>
+  <button data-tab="cards"><span class="ic">▤</span>银行卡</button>
+</nav>
+<script>
+'use strict';
+/* ============================ 基础工具 ============================ */
+const KEY='qiandai_data_v1';
+const NOW=new Date();
+const CUR_YM=`${NOW.getFullYear()}-${String(NOW.getMonth()+1).padStart(2,'0')}`;
+const uid=()=>Math.random().toString(36).slice(2,9);
+const num=v=>Number(v)||0;
+// 利率统一保留 10 位小数，消除 2.9/100=0.028999999999999998 这类浮点误差
+const normRate=v=>Math.round(num(v)*1e10)/1e10;
+const fmt=n=>num(n).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt0=n=>Math.round(num(n)).toLocaleString('zh-CN');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=v=>(num(v)*100).toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
+
+function addMonths(ym,k){
+  const [y,m]=String(ym).split('-').map(Number);
+  const t=(y||2020)*12+((m||1)-1)+k;
+  return `${Math.floor(t/12)}-${String(t%12+1).padStart(2,'0')}`;
+}
+function toast(msg){
+  const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');
+  clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1800);
+}
+
+/* ============================ 数据 ============================ */
+function defaultData(){
+  return {
+    demo:true,
+    mortgage:{
+      name:'示例房贷',principal:1000000,annualRate:0.031,startYM:'2020-01',termYears:30,method:'annuity',
+      events:[
+        {id:uid(),type:'rate',ym:'2024-01',rate:0.029},
+        {id:uid(),type:'prepay',ym:'2025-06',amount:200000,mode:'shorten'}
+      ]
+    },
+    cards:[
+      {id:uid(),name:'日常活期',bank:'工商银行',balance:52000,annualRate:0.002},
+      {id:uid(),name:'三年定期',bank:'建设银行',balance:150000,annualRate:0.0215}
+    ]
+  };
+}
+let data=load();
+function load(){
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(!raw) return defaultData();
+    const d=JSON.parse(raw);
+    if(!d||typeof d!=='object') return defaultData();
+    d.mortgage=d.mortgage||null; d.cards=Array.isArray(d.cards)?d.cards:[];
+    normalizeRates(d);
+    return d;
+  }catch(e){ return defaultData(); }
+}
+function save(){ localStorage.setItem(KEY,JSON.stringify(data)); }
+function markMine(){ data.demo=false; }
+function normalizeRates(d){
+  if(d.mortgage){
+    d.mortgage.annualRate=normRate(d.mortgage.annualRate);
+    (d.mortgage.events||[]).forEach(e=>{ if(e.type==='rate') e.rate=normRate(e.rate); });
+  }
+  (d.cards||[]).forEach(c=>{
+    c.annualRate=normRate(c.annualRate);
+    c.flows=Array.isArray(c.flows)?c.flows:[];
+    c.rateEvents=Array.isArray(c.rateEvents)?c.rateEvents:[];
+    c.rateEvents.forEach(e=>{e.rate=normRate(e.rate);});
+  });
+}
+
+/* ============================ 计算引擎 ============================ */
+// 等额本息月供
+function annuity(P,annual,n){
+  if(n<=0) return 0;
+  const r=annual/12;
+  if(Math.abs(r)<1e-12) return P/n;
+  const p=Math.pow(1+r,n);
+  return P*r*p/(p-1);
+}
+/**
+ * 逐月摊还计划。利率变更与提前还款在指定月份的月初生效。
+ * mode: shorten=保持月供基本不变、缩短剩余期数；reduce=期数不变、降低月供
+ */
+function buildSchedule(m){
+  const {rows}=buildScheduleFull(m);
+  return rows;
+}
+function buildScheduleFull(m){
+  const rows=[];
+  let remaining=num(m.principal);
+  let rate=num(m.annualRate);
+  let n=Math.max(1,Math.round(num(m.termYears)*12));
+  const method=m.method==='equal'?'equal':'annuity';
+  const byYM={};
+  (m.events||[]).slice().sort((a,b)=>String(a.ym).localeCompare(String(b.ym))).forEach(e=>{
+    (byYM[e.ym]=byYM[e.ym]||[]).push(e);
+  });
+  let totalPrepay=0,totalInterest=0,totalPrincipal=0,idx=0;
+  const MAX=1200;
+  while(remaining>0.01 && idx<MAX){
+    if(n<=0) n=1;
+    const ym=addMonths(m.startYM,idx);
+    const evs=byYM[ym]||[];
+    let rateChanged=false;
+    evs.filter(e=>e.type==='rate').forEach(e=>{ rate=num(e.rate); rateChanged=true; });
+    // 提前还款前的参考月供，用于"缩短年限"模式反推剩余期数
+    const preInterest=remaining*rate/12;
+    let prePay=method==='annuity'?annuity(remaining,rate,n):remaining/n+preInterest;
+    let prepay=0; const notes=[];
+    if(rateChanged) notes.push('利率调整至 '+pct(rate)+'%');
+    evs.filter(e=>e.type==='prepay').forEach(e=>{
+      const amt=Math.min(num(e.amount),remaining);
+      if(amt<=0.01) return;
+      const before=remaining;
+      prepay+=amt; totalPrepay+=amt; remaining-=amt;
+      notes.push('提前还款 ¥'+fmt0(amt));
+      if(e.mode==='shorten'){
+        if(method==='annuity'){
+          const r=rate/12;
+          if(r>1e-12 && prePay>remaining*r){
+            n=Math.max(1,Math.ceil(-Math.log(1-remaining*r/prePay)/Math.log(1+r)));
+          }else n=1;
+        }else{
+          const part=before/n;
+          n=Math.max(1,Math.ceil(remaining/part));
+        }
+      }
+    });
+    if(remaining<=0.01){
+      rows.push({idx,ym,pay:prepay,basePay:prepay,principal:prepay,interest:0,prepay,remaining:0,rate,note:notes.join(' · '),settled:true});
+      break;
+    }
+    const interest=remaining*rate/12;
+    let principal,pay;
+    if(method==='annuity'){
+      pay=annuity(remaining,rate,n); principal=pay-interest;
+    }else{
+      principal=remaining/n; pay=principal+interest;
+    }
+    if(principal>remaining){ principal=remaining; pay=principal+interest; }
+    if(principal<0){ principal=0; pay=interest; }
+    remaining-=principal; totalPrincipal+=principal; totalInterest+=interest;
+    rows.push({idx,ym,pay:pay+prepay,basePay:pay,principal,interest,prepay,remaining,rate,note:notes.join(' · ')});
+    idx++; n--;
+  }
+  return {rows,totalPrepay,totalInterest,totalPrincipal};
+}
+function mortgageStatus(){
+  const m=data.mortgage;
+  if(!m) return null;
+  const full=buildScheduleFull(m);
+  const rows=full.rows;
+  const past=rows.filter(r=>r.ym<CUR_YM);
+  const future=rows.filter(r=>r.ym>=CUR_YM);
+  const last=past[past.length-1];
+  // 当月月初生效的提前还款已实际扣除，计入"已发生"口径
+  const curRow=rows.find(r=>r.ym===CUR_YM);
+  const curPrepay=curRow?num(curRow.prepay):0;
+  const paidPrincipal=past.reduce((s,r)=>s+r.principal,0);
+  const paidInterest=past.reduce((s,r)=>s+r.interest,0);
+  const paidPrepay=past.reduce((s,r)=>s+r.prepay,0)+curPrepay;
+  const futureInterest=future.reduce((s,r)=>s+r.interest,0);
+  const remainPrincipal=Math.max(0,(last?last.remaining:num(m.principal))-curPrepay);
+  const settled=remainPrincipal<=0.01;
+  const next=settled?null:(future.find(r=>r.basePay>0)||null);
+  return {
+    ...full, rows, past, future, paidPrincipal, paidInterest, paidPrepay,
+    remainPrincipal, futureInterest, remainTotal:remainPrincipal+futureInterest,
+    nextPay:next?next.basePay:0,
+    monthsLeft:settled?0:future.filter(r=>r.basePay>0).length,
+    progress:Math.min(1,(paidPrincipal+paidPrepay)/Math.max(1,num(m.principal))),
+    settled
+  };
+}
+/* 银行卡：资金变动 + 利率变更 + 利息复利
+   flow = { id, type:'in'|'out', amount, startYM, endYM, mode:'once'|'every', everyN }
+   rateEvent = { id, ym, rate } —— 从 ym 月起按新利率计息（历史也会重算）
+   计息口径：月初先发生存/取，再按变动后余额 × 月利率计息，利息当月滚入本金（复利） */
+function monthDiff(a,b){
+  const [ay,am]=String(a).split('-').map(Number),[by,bm]=String(b).split('-').map(Number);
+  return (by-ay)*12+(bm-am);
+}
+function flowHappens(flow,ym){
+  const d=monthDiff(flow.startYM,ym);
+  if(d<0) return false;
+  if(flow.endYM&&ym>flow.endYM) return false;
+  if(flow.mode==='once') return d===0;
+  const n=Math.max(1,Math.round(num(flow.everyN)||1));
+  return d%n===0;
+}
+// 某月有效年利率：取生效月 <= ym 的最后一条变更，没有则用基准利率
+function rateAt(card,ym){
+  let rate=num(card.annualRate),best='';
+  (card.rateEvents||[]).forEach(e=>{
+    if(e.ym<=ym&&e.ym>=best){best=e.ym;rate=num(e.rate);}
+  });
+  return rate;
+}
+// 某月该卡的变动净额（存入为正、取出为负）
+function flowNetAt(card,ym){
+  let net=0;
+  (card.flows||[]).forEach(f=>{
+    if(!flowHappens(f,ym))return;
+    net+=(f.type==='out'?-1:1)*num(f.amount);
+  });
+  return net;
+}
+// 时间线起点：最早的事件月份，没有事件则从当前月开始
+function timelineStart(card){
+  let start=CUR_YM;
+  (card.flows||[]).forEach(f=>{if(f.startYM<start)start=f.startYM;});
+  (card.rateEvents||[]).forEach(e=>{if(e.ym<start)start=e.ym;});
+  return start;
+}
+// 单月推演：月初变动 → 按变动后余额计息 → 利息滚入本金
+function simMonth(card,ym,bal){
+  let inflow=0,outflow=0;
+  (card.flows||[]).forEach(f=>{
+    if(!flowHappens(f,ym))return;
+    const amt=num(f.amount);
+    if(f.type==='out')outflow+=amt;else inflow+=amt;
+  });
+  const before=bal;
+  let after=Math.max(0,before+inflow-outflow);
+  const rate=rateAt(card,ym);
+  const interest=after*rate/12;
+  after+=interest;
+  return {ym,before,inflow,outflow,rate,interest,balance:after};
+}
+// 从 fromYM 推演到 toYM（含），startBal 为 fromYM 月初余额
+function simulate(card,fromYM,toYM,startBal){
+  const rows=[];let bal=startBal;
+  const n=monthDiff(fromYM,toYM);
+  for(let i=0;i<=n;i++){
+    const ym=addMonths(fromYM,i);
+    const row=simMonth(card,ym,bal);
+    bal=row.balance;rows.push(row);
+  }
+  return rows;
+}
+// 当前余额：从最早事件逐月推演到当前月（含利息复利）
+function cardCurrent(card){
+  const start=timelineStart(card);
+  // 没有历史事件（起点就是当前月或在未来）：基准余额即当前余额，不额外计息
+  if(start>=CUR_YM) return num(card.balance);
+  const rows=simulate(card,start,CUR_YM,num(card.balance));
+  return rows.length?rows[rows.length-1].balance:num(card.balance);
+}
+// 未来 N 个月轨迹：从当前余额出发，从下月开始
+function projectCard(card,months=12){
+  const rows=simulate(card,addMonths(CUR_YM,1),addMonths(CUR_YM,months),cardCurrent(card));
+  return {rows,finalBalance:rows.length?rows[rows.length-1].balance:cardCurrent(card),
+          totalInterest:rows.reduce((s,r)=>s+r.interest,0)};
+}
+function cardStats(){
+  const cards=data.cards||[];
+  const total=cards.reduce((s,c)=>s+cardCurrent(c),0);
+  const monthly=cards.reduce((s,c)=>s+cardCurrent(c)*rateAt(c,CUR_YM)/12,0);
+  const yearly=cards.reduce((s,c)=>s+cardCurrent(c)*rateAt(c,CUR_YM),0);
+  const projs=cards.map(c=>projectCard(c,12));
+  const combined=[];
+  for(let i=0;i<12;i++){
+    combined.push({
+      ym:addMonths(CUR_YM,i+1),
+      inflow:projs.reduce((s,p)=>s+p.rows[i].inflow,0),
+      outflow:projs.reduce((s,p)=>s+p.rows[i].outflow,0),
+      interest:projs.reduce((s,p)=>s+p.rows[i].interest,0),
+      balance:projs.reduce((s,p)=>s+p.rows[i].balance,0)
+    });
+  }
+  const futureBalance=combined.length?combined[combined.length-1].balance:0;
+  const futureInterest=combined.reduce((s,r)=>s+r.interest,0);
+  return {total,monthly,yearly,combined,futureBalance,futureInterest};
+}
+
+/* ============================ 渲染 ============================ */
+let state={tab:'overview',showAll:false,collapseSettings:true,cardShowAll:false};
+function render(){
+  document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===state.tab));
+  const main=document.getElementById('main');
+  if(state.tab==='overview') main.innerHTML=viewOverview();
+  else if(state.tab==='mortgage') main.innerHTML=viewMortgage();
+  else main.innerHTML=viewCards();
+}
+function demoBanner(){
+  return data.demo?`<div class="banner"><span>当前为示例数据，可清空后录入自己的房贷与银行卡</span><button class="btn sm line" data-action="clear-all">清空</button></div>`:'';
+}
+function backupBanner(){
+  const t=Date.now();
+  const last=num(data.lastExport);
+  const later=num(data.remindLater);
+  if(last && t-last<30*86400000) return '';
+  if(later && t-later<7*86400000) return '';
+  const days=last?Math.floor((t-last)/86400000):0;
+  const text=last?`数据已 ${days} 天未备份，建议导出一份`:'还没备份过数据，建议导出一份';
+  return `<div class="banner" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af"><span>${text}</span><span style="flex:0 0 auto;display:flex;gap:6px"><button class="btn sm primary" data-action="export-json">导出</button><button class="btn sm line" data-action="remind-later">稍后</button></span></div>`;
+}
+function viewOverview(){
+  const s=mortgageStatus(); const c=cardStats();
+  const debt=s?s.remainPrincipal:0;
+  const net=c.total-debt;
+  const monthlyCost=s?s.nextPay:0;
+  const monthlyIncome=c.monthly;
+  return `${demoBanner()}${backupBanner()}
+  <div class="card hero">
+    <div class="label">净资产 · 存款 − 剩余房贷本金</div>
+    <div class="amount">¥ ${fmt(net)}</div>
+    <div class="sub">核算月份 ${CUR_YM}</div>
+    <div class="split">
+      <div><div class="k">银行卡总额</div><div class="v">¥${fmt0(c.total)}</div></div>
+      <div><div class="k">房贷剩余本金</div><div class="v">¥${fmt0(debt)}</div></div>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">每月房贷支出</div><div class="v small">¥${fmt0(monthlyCost)}</div></div>
+    <div class="stat"><div class="k">每月存款利息</div><div class="v small" style="color:var(--green)">¥${fmt0(monthlyIncome)}</div></div>
+  </div>
+  <div class="section-title">资金速览 <span class="link" data-tab="cards">管理银行卡 →</span></div>
+  <div class="card tight">
+    ${data.cards.length?data.cards.map(c=>`<div class="row"><div class="l"><div class="t">${esc(c.name)} <span style="color:var(--faint);font-weight:400">· ${esc(c.bank||'')}</span></div><div class="d">年利率 ${pct(rateAt(c,CUR_YM))}% · 月息 ¥${fmt0(cardCurrent(c)*rateAt(c,CUR_YM)/12)}</div></div><div class="r"><div class="rv">¥${fmt0(cardCurrent(c))}</div></div></div>`).join(''):`<div class="note">还没有银行卡，去「银行卡」添加一张。</div>`}
+  </div>
+  <div class="section-title">房贷速览 <span class="link" data-tab="mortgage">查看明细 →</span></div>
+  <div class="card tight">
+    ${s?`<div class="row"><div class="l"><div class="t">${esc(data.mortgage.name)}</div><div class="d">${pct(data.mortgage.annualRate)}% · ${data.mortgage.termYears} 年 · ${data.mortgage.method==='equal'?'等额本金':'等额本息'}</div></div><div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(s.remainTotal)}</div><div class="rd">待还本金+利息</div></div></div>
+    <div class="row"><div class="l"><div class="t">剩余期数</div></div><div class="r"><div class="rv">${s.monthsLeft} 期</div></div></div>`:`<div class="note">还没有房贷，去「房贷」添加。</div>`}
+  </div>
+  <div class="note" style="text-align:center;margin-top:18px">数据仅保存在本机浏览器 · 离线可用</div>`;
+}
+function viewMortgage(){
+  const m=data.mortgage;
+  if(!m) return `${demoBanner()}<div class="card empty"><div class="em">⌂</div><h3>还没有房贷</h3><p>添加后可自动计算月供、剩余本金与利息</p><button class="btn primary" data-action="add-mortgage">添加房贷</button></div>`;
+  const s=mortgageStatus();
+  const methodName=m.method==='equal'?'等额本金':'等额本息';
+  const events=(m.events||[]).slice().sort((a,b)=>String(a.ym).localeCompare(String(b.ym)));
+  const schedule=state.showAll?s.rows:s.rows.filter(r=>r.ym>=CUR_YM).slice(0,12);
+  return `${demoBanner()}${backupBanner()}
+  <div class="card hero">
+    <div class="label">待还总额 · 剩余本金 + 未来利息</div>
+    <div class="amount">¥ ${fmt(s.remainTotal)}</div>
+    <div class="sub">${esc(m.name)} · ${methodName} · ${pct(m.annualRate)}% 起</div>
+    <div class="split">
+      <div><div class="k">剩余本金</div><div class="v">¥${fmt0(s.remainPrincipal)}</div></div>
+      <div><div class="k">未来利息</div><div class="v">¥${fmt0(s.futureInterest)}</div></div>
+    </div>
+    <div class="bar"><i style="width:${(s.progress*100).toFixed(1)}%"></i></div>
+    <div class="sub" style="margin-top:6px">已还本金进度 ${(s.progress*100).toFixed(1)}%</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">下期月供</div><div class="v small">¥${fmt0(s.nextPay)}</div></div>
+    <div class="stat"><div class="k">剩余期数</div><div class="v small">${s.monthsLeft} 期</div></div>
+    <div class="stat"><div class="k">已还利息</div><div class="v small">¥${fmt0(s.paidInterest)}</div></div>
+    <div class="stat"><div class="k">累计提前还款</div><div class="v small" style="color:var(--orange)">¥${fmt0(s.paidPrepay)}</div></div>
+  </div>
+  <div class="actions">
+    <button class="btn ghost" data-action="add-rate">✎ 修改利率</button>
+    <button class="btn ghost" data-action="add-prepay">↘ 提前还款</button>
+  </div>
+
+  <div class="section-title"><span>利率 / 提前还款记录</span><span class="link" data-action="help">说明</span></div>
+  <div class="card tight">
+    ${events.length?events.map(e=>`<div class="event-item">
+      <div class="event-ico ${e.type}">${e.type==='rate'?'%':'↘'}</div>
+      <div class="ei"><div class="et">${e.type==='rate'?'利率调整为 '+pct(e.rate)+'%':'提前还款 ¥'+fmt0(e.amount)}<span class="tag ${e.type==='rate'?'':'o'}">${e.type==='rate'?'利率':'提前还款'}</span></div>
+      <div class="ed">${esc(e.ym)} 生效${e.type==='prepay'?' · '+(e.mode==='shorten'?'缩短年限':'减少月供'):''}</div></div>
+      <button class="icon-btn" data-action="edit-${e.type}" data-id="${e.id}" title="编辑" style="font-size:14px">✎</button>
+      <button class="icon-btn" data-action="del-event" data-id="${e.id}" title="删除">×</button>
+    </div>`).join(''):`<div class="note">暂无记录。修改利率或提前还款后，从指定月份起自动重新计算后续月供。</div>`}
+  </div>
+
+  <div class="section-title"><span>摊还明细</span><span class="link" data-action="toggle-schedule">${state.showAll?'仅看未来 12 期':'查看全部'}</span></div>
+  <div class="card">
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>月份</th><th>月供</th><th>本金</th><th>利息</th><th>剩余本金</th></tr></thead>
+      <tbody>${schedule.map(r=>`<tr class="${r.ym<CUR_YM?'past':r.ym===CUR_YM?'now':''}">
+        <td>${esc(r.ym)}${r.note?'<span class="mini">'+esc(r.note)+'</span>':''}</td>
+        <td>${fmt0(r.pay)}</td><td>${fmt0(r.principal)}</td><td>${fmt0(r.interest)}</td><td>${fmt0(r.remaining)}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+    ${!state.showAll&&s.rows.filter(r=>r.ym>=CUR_YM).length>12?`<div class="note" style="text-align:center">共 ${s.rows.filter(r=>r.ym>=CUR_YM).length} 期待还，点击查看全部</div>`:''}
+  </div>
+
+  <div class="section-title"><span>贷款设置</span><span class="link" data-action="toggle-settings">${state.collapseSettings?'展开修改':'收起'}</span></div>
+  ${state.collapseSettings?'':settingsCard(m)}
+  <div style="height:10px"></div>`;
+}
+function settingsCard(m){
+  return `<div class="card">
+    <div class="form-grid">
+      <div class="field full"><label>贷款名称</label><input data-field="name" value="${esc(m.name)}"></div>
+      <div class="field"><label>贷款总额（元）</label><input type="number" data-field="principal" step="any" value="${num(m.principal)}"></div>
+      <div class="field"><label>初始年利率（%）</label><input type="number" data-field="annualRate" step="any" value="${pct(m.annualRate)}"></div>
+      <div class="field"><label>贷款年限（年）</label><input type="number" data-field="termYears" step="1" value="${num(m.termYears)}"></div>
+      ${monthField('放款月份','startYM',m.startYM)}
+      <div class="field full"><label>还款方式</label><select data-field="method">
+        <option value="annuity" ${m.method!=='equal'?'selected':''}>等额本息（每月月供相同）</option>
+        <option value="equal" ${m.method==='equal'?'selected':''}>等额本金（月供逐月递减）</option>
+      </select></div>
+    </div>
+    <div class="hint">修改这里的参数会重新生成整张还款计划。若只想从某个月起改变利率，请用上方「修改利率」；若已发生提前还款，请用「提前还款」记录。</div>
+    <div style="display:flex;gap:10px;margin-top:14px">
+      <button class="btn primary" style="flex:1" data-action="save-mortgage">保存设置</button>
+      <button class="btn danger" data-action="del-mortgage">删除房贷</button>
+    </div>
+  </div>`;
+}
+function flowDesc(f){
+  const mode=f.mode==='once'?'一次性':(num(f.everyN)===1?'每月':`每 ${num(f.everyN)} 个月`);
+  return `${f.type==='out'?'−':'+'}¥${fmt0(f.amount)} · ${mode} · ${esc(f.startYM)}${f.endYM?' ~ '+esc(f.endYM):' 起'}`;
+}
+function viewCards(){
+  const c=cardStats();
+  const rows=state.cardShowAll?c.combined:c.combined.slice(0,6);
+  return `${demoBanner()}${backupBanner()}
+  <div class="card hero">
+    <div class="label">银行卡当前余额合计</div>
+    <div class="amount">¥ ${fmt(c.total)}</div>
+    <div class="sub">${data.cards.length} 张卡 · 利息每月计入本金（复利）</div>
+    <div class="split">
+      <div><div class="k">本月利息</div><div class="v">¥${fmt0(c.monthly)}</div></div>
+      <div><div class="k">未来12月利息</div><div class="v">¥${fmt0(c.futureInterest)}</div></div>
+    </div>
+  </div>
+  <div class="card tight">
+    <div class="row"><div class="l"><div class="t">未来12个月余额预估</div><div class="d">含存入/取出与利息复利，从下月起</div></div><div class="r"><div class="rv" style="color:var(--green)">¥${fmt(c.futureBalance)}</div><div class="rd">12个月后</div></div></div>
+  </div>
+  <div class="section-title"><span>我的银行卡</span><span class="link" data-action="add-card">+ 添加</span></div>
+  <div class="card tight">
+    ${data.cards.length?data.cards.map(card=>{
+      const pj=projectCard(card,12);
+      const flows=card.flows||[];
+      const rates=card.rateEvents||[];
+      const cur=cardCurrent(card);
+      const thisNet=flowNetAt(card,CUR_YM);
+      const nowRate=rateAt(card,CUR_YM);
+      return `<div style="padding:12px 0;border-bottom:1px solid var(--line)">
+        <div class="row" style="border:0;padding:0">
+          <div class="l"><div class="t">${esc(card.name)} <span class="tag g">${pct(nowRate)}%</span></div><div class="d">${esc(card.bank||'未填写银行')} · 月息 ¥${fmt0(cur*nowRate/12)}</div></div>
+          <div class="r"><div class="rv">¥${fmt0(cur)}</div><div class="rd"><span class="link" data-action="edit-card" data-id="${card.id}">编辑</span> · <span class="link" data-action="del-card" data-id="${card.id}">删除</span></div></div>
+        </div>
+        ${thisNet?`<div style="font-size:11px;color:${thisNet>0?'var(--green)':'var(--orange)'};margin-top:4px">本月${thisNet>0?'存入':'取出'} ¥${fmt0(Math.abs(thisNet))}${num(card.balance)!==cur?` · 基准余额 ¥${fmt0(card.balance)}`:''}</div>`:''}
+        ${flows.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--green-soft)">${flows.map(f=>`<div style="font-size:11px;color:var(--muted);padding:3px 0">${flowDesc(f)} <span class="link" data-action="edit-flow" data-id="${card.id}" data-fid="${f.id}">改</span> <span class="link" data-action="del-flow" data-id="${card.id}" data-fid="${f.id}">删</span></div>`).join('')}</div>`:''}
+        ${rates.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--primary-soft)">${rates.map(e=>`<div style="font-size:11px;color:var(--muted);padding:3px 0">利率 ${pct(e.rate)}% · ${esc(e.ym)} 起 <span class="link" data-action="edit-card-rate" data-id="${card.id}" data-fid="${e.id}">改</span> <span class="link" data-action="del-card-rate" data-id="${card.id}" data-fid="${e.id}">删</span></div>`).join('')}</div>`:''}
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+          <button class="btn sm ghost" data-action="add-flow" data-id="${card.id}">+ 资金变动</button>
+          <button class="btn sm ghost" data-action="add-card-rate" data-id="${card.id}">+ 利率调整</button>
+          <span style="font-size:11px;color:var(--faint)">12月后 ¥${fmt0(pj.finalBalance)} · 利息 ¥${fmt0(pj.totalInterest)}</span>
+        </div>
+      </div>`;
+    }).join(''):`<div class="note">还没有银行卡，点击右上角添加。</div>`}
+  </div>
+  <div class="section-title"><span>未来12个月预估明细</span><span class="link" data-action="toggle-card-table">${state.cardShowAll?'收起':'全部 12 月'}</span></div>
+  <div class="card">
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>月份</th><th>存入</th><th>取出</th><th>利息</th><th>月末余额</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr><td>${esc(r.ym)}</td><td>${r.inflow?'+'+fmt0(r.inflow):'—'}</td><td>${r.outflow?'−'+fmt0(r.outflow):'—'}</td><td>${fmt0(r.interest)}</td><td>${fmt0(r.balance)}</td></tr>`).join('')}</tbody>
+    </table></div>
+  </div>
+  <div class="note" style="margin-top:14px">利息为估算：每月按月初余额（含当月存/取）× 年利率 ÷ 12 计算，并滚入本金继续生息（复利）。利率调整从指定月份月初生效，之前月份不受影响。实际计息以银行公告为准。</div>`;
+}
+
+/* ============================ 弹窗 ============================ */
+function closeModal(){ document.getElementById('modal-root').innerHTML=''; }
+function openModal(title,body,onSave){
+  const root=document.getElementById('modal-root');
+  root.innerHTML=`<div class="mask">
+    <div class="sheet" data-stop="1">
+      <div class="sheet-head"><h3>${esc(title)}</h3><button class="icon-btn" data-action="close-modal">✕</button></div>
+      <div class="sheet-body">${body}</div>
+      <div class="sheet-foot"><button class="btn line" data-action="close-modal">取消</button><button class="btn primary" id="modal-save">保存</button></div>
+    </div></div>`;
+  document.getElementById('modal-save').onclick=()=>{
+    syncYM(root);
+    const vals={};
+    root.querySelectorAll('[data-field]').forEach(el=>vals[el.dataset.field]=el.value);
+    if(onSave(vals)!==false) closeModal();
+  };
+}
+const f=(label,field,type='text',value='',extra='')=>`<div class="field"><label>${label}</label><input type="${type}" data-field="${field}" value="${esc(value)}" ${extra}></div>`;
+// 年月选择：两个下拉框，避免安卓原生月份滚轮难操作
+function monthField(label,field,value,allowEmpty){
+  const raw=String(value||'');
+  const v=(!allowEmpty&&!raw)?CUR_YM:raw;
+  const [y,m]=v.split('-');
+  const minYear=2000,maxYear=NOW.getFullYear()+30;
+  const blank=allowEmpty?`<option value="" ${v?'':'selected'}>不限</option>`:'';
+  let ys=blank;for(let i=minYear;i<=maxYear;i++) ys+=`<option value="${i}" ${num(i)===num(y)?'selected':''}>${i}年</option>`;
+  let ms=blank;for(let i=1;i<=12;i++){const vv=String(i).padStart(2,'0');ms+=`<option value="${vv}" ${vv===m?'selected':''}>${i}月</option>`;}
+  return `<div class="field full"><label>${label}</label><div class="ym-row">
+    <select data-ym-y="${field}" aria-label="年份">${ys}</select>
+    <select data-ym-m="${field}" aria-label="月份">${ms}</select>
+  </div><input type="hidden" data-field="${field}" value="${esc(v)}"></div>`;
+}
+function syncYM(root){
+  root.querySelectorAll('[data-ym-y]').forEach(ys=>{
+    const field=ys.dataset.ymY;
+    const ms=root.querySelector('[data-ym-m="'+field+'"]');
+    const hidden=root.querySelector('input[data-field="'+field+'"]');
+    if(ms&&hidden) hidden.value=(ys.value&&ms.value)?ys.value+'-'+ms.value:'';
+  });
+}
+
+/* ============================ 交互 ============================ */
+document.addEventListener('click',e=>{
+  const tabBtn=e.target.closest('[data-tab]');
+  if(tabBtn){ state.tab=tabBtn.dataset.tab; render(); return; }
+  const btn=e.target.closest('[data-action]');
+  if(!btn){ if(e.target.classList.contains('mask')) closeModal(); return; }
+  const a=btn.dataset.action, id=btn.dataset.id;
+  if(a==='close-modal'){ closeModal(); return; }
+  if(a==='toggle-schedule'){ state.showAll=!state.showAll; render(); return; }
+  if(a==='toggle-card-table'){ state.cardShowAll=!state.cardShowAll; render(); return; }
+  if(a==='toggle-settings'){ state.collapseSettings=!state.collapseSettings; render(); return; }
+  if(a==='help'){
+    openModal('计算规则说明',`<div class="note" style="font-size:13px;color:var(--text);line-height:1.9">
+      <b>1. 修改利率</b><br>填写生效月份后，从该月起按新利率、剩余本金和剩余期数重新计算月供；之前的还款计划保持不变。<br><br>
+      <b>2. 提前还款</b><br>在指定月份月初从剩余本金中扣除。<br>· <b>缩短年限</b>：月供基本不变，还款期数减少。<br>· <b>减少月供</b>：期数不变，月供重新计算降低。<br><br>
+      <b>3. 待还总额</b><br>当前剩余本金 + 之后所有月份产生的利息（含已记录的提前还款）。<br><br>
+      <b>4. 计息简化</b><br>按月计息，月利率 = 年利率 ÷ 12；提前还款与利率变更均在当月月初生效。
+    </div>`,()=>{});
+    document.getElementById('modal-save').textContent='知道了';
+    return;
+  }
+  if(a==='clear-all'){
+    if(confirm('确定清空所有数据？此操作不可撤销。')){
+      data={demo:false,mortgage:null,cards:[]};save();closeModal();state.tab='mortgage';render();toast('已清空');
+    }
+    return;
+  }
+  if(a==='settings'){
+    openModal('设置与数据',`<div class="form-grid">
+      <button class="btn ghost full" data-action="export-json">导出备份（JSON）</button>
+      <button class="btn ghost full" data-action="import-json">导入备份</button>
+      <button class="btn danger full" data-action="clear-all">清空所有数据</button>
+    </div><div class="hint">所有数据仅保存在本机浏览器，不会上传。换手机或清理浏览器数据前请先导出备份。</div>`,()=>{});
+    document.getElementById('modal-save').textContent='关闭';
+    return;
+  }
+  if(a==='export-json'){
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);const link=document.createElement('a');
+    link.href=url;link.download='钱袋备份-'+CUR_YM+'.json';link.click();URL.revokeObjectURL(url);
+    data.lastExport=Date.now();data.remindLater=0;save();
+    closeModal();render();toast('已导出');return;
+  }
+  if(a==='remind-later'){
+    data.remindLater=Date.now();save();render();return;
+  }
+  if(a==='import-json'){
+    const inp=document.createElement('input');inp.type='file';inp.accept='application/json';
+    inp.onchange=()=>{
+      const file=inp.files[0];if(!file)return;
+      const reader=new FileReader();
+      reader.onload=()=>{
+        try{ const d=JSON.parse(reader.result); if(!d||typeof d!=='object')throw 0;
+          data=d;data.mortgage=data.mortgage||null;data.cards=Array.isArray(data.cards)?data.cards:[];
+          normalizeRates(data);save();closeModal();render();toast('导入成功');
+        }catch(err){ toast('文件格式不正确'); }
+      };
+      reader.readAsText(file);
+    };
+    inp.click();return;
+  }
+  if(a==='add-mortgage'){
+    openModal('添加房贷',`<div class="form-grid">
+      ${f('贷款名称','name','text','我的房贷')}
+      ${f('贷款总额（元）','principal','number','1000000','step="any"')}
+      ${f('初始年利率（%）','annualRate','number','3.1','step="any"')}
+      ${f('贷款年限（年）','termYears','number','30','step="1"')}
+      ${monthField('放款月份','startYM',CUR_YM)}
+      <div class="field full"><label>还款方式</label><select data-field="method"><option value="annuity">等额本息</option><option value="equal">等额本金</option></select></div>
+    </div>`,v=>{
+      if(num(v.principal)<=0||num(v.termYears)<=0){toast('金额和年限需大于 0');return false;}
+      data.mortgage={name:v.name||'我的房贷',principal:num(v.principal),annualRate:normRate(num(v.annualRate)/100),
+        startYM:v.startYM||CUR_YM,termYears:num(v.termYears),method:v.method==='equal'?'equal':'annuity',events:[]};
+      markMine();save();render();toast('已添加');
+    });return;
+  }
+  if(a==='save-mortgage'){
+    syncYM(document);
+    const root=document.getElementById('modal-root');
+    const vals={};document.querySelectorAll('[data-field]').forEach(el=>vals[el.dataset.field]=el.value);
+    if(num(vals.principal)<=0||num(vals.termYears)<=0){toast('金额和年限需大于 0');return;}
+    Object.assign(data.mortgage,{name:vals.name||'我的房贷',principal:num(vals.principal),annualRate:normRate(num(vals.annualRate)/100),
+      startYM:vals.startYM||CUR_YM,termYears:num(vals.termYears),method:vals.method==='equal'?'equal':'annuity'});
+    markMine();save();render();toast('已保存');return;
+  }
+  if(a==='del-mortgage'){
+    if(confirm('确定删除这套房贷？')){data.mortgage=null;markMine();save();render();toast('已删除');}
+    return;
+  }
+  if(a==='add-rate'||a==='edit-rate'){
+    if(!data.mortgage)return;
+    const editing=a==='edit-rate';
+    const old=editing?data.mortgage.events.find(x=>x.id===id):null;
+    if(editing&&!old)return;
+    openModal(editing?'编辑利率变更':'修改利率',`<div class="form-grid">
+      ${monthField('生效月份','ym',old?old.ym:CUR_YM)}
+      ${f('新的年利率（%）','rate','number',old?pct(old.rate):pct(data.mortgage.annualRate),'step="any"')}
+    </div><div class="hint">生效月份可选过去的任意月份（2000 年以后）。从该月起按新利率重算月供，之前的还款记录保持不变。</div>`,v=>{
+      if(!v.ym){toast('请选择生效月份');return false;}
+      const item={id:old?old.id:uid(),type:'rate',ym:v.ym,rate:normRate(num(v.rate)/100)};
+      if(old) data.mortgage.events[data.mortgage.events.indexOf(old)]=item;
+      else data.mortgage.events.push(item);
+      data.mortgage.events.sort((x,y)=>x.ym.localeCompare(y.ym));
+      markMine();save();render();toast(editing?'已修改利率记录':'利率已更新');
+    });return;
+  }
+  if(a==='add-prepay'||a==='edit-prepay'){
+    if(!data.mortgage)return;
+    const editing=a==='edit-prepay';
+    const old=editing?data.mortgage.events.find(x=>x.id===id):null;
+    if(editing&&!old)return;
+    const s=mortgageStatus();
+    openModal(editing?'编辑提前还款':'提前还款',`<div class="form-grid">
+      ${monthField('还款月份','ym',old?old.ym:CUR_YM)}
+      ${f('提前还款金额（元）','amount','number',old?String(Math.round(old.amount)):String(Math.round(Math.min(100000,s.remainPrincipal))),'step="any"')}
+      <div class="field full"><label>还款方式</label><select data-field="mode">
+        <option value="shorten" ${(!old||old.mode==='shorten')?'selected':''}>缩短年限（月供基本不变）</option>
+        <option value="reduce" ${(old&&old.mode==='reduce')?'selected':''}>减少月供（期数不变）</option>
+      </select></div>
+    </div><div class="hint">当前剩余本金约 ¥${fmt0(s.remainPrincipal)}。提前还款按当月月初生效计算。</div>`,v=>{
+      if(!v.ym){toast('请选择还款月份');return false;}
+      if(num(v.amount)<=0){toast('金额需大于 0');return false;}
+      const item={id:old?old.id:uid(),type:'prepay',ym:v.ym,amount:num(v.amount),mode:v.mode==='reduce'?'reduce':'shorten'};
+      if(old) data.mortgage.events[data.mortgage.events.indexOf(old)]=item;
+      else data.mortgage.events.push(item);
+      data.mortgage.events.sort((x,y)=>x.ym.localeCompare(y.ym));
+      markMine();save();render();toast(editing?'已修改提前还款':'已记录提前还款');
+    });return;
+  }
+  if(a==='del-event'){
+    if(!data.mortgage)return;
+    data.mortgage.events=data.mortgage.events.filter(x=>x.id!==id);
+    markMine();save();render();toast('已删除记录');return;
+  }
+  if(a==='add-card'||a==='edit-card'){
+    const card=a==='edit-card'?(data.cards.find(x=>x.id===id)||{}):{};
+    openModal(a==='edit-card'?'编辑银行卡':'添加银行卡',`<div class="form-grid">
+      ${f('账户名称','name','text',card.name||'')}
+      ${f('银行','bank','text',card.bank||'')}
+      ${f('基准余额（元）','balance','number',card.balance!=null?card.balance:'0','step="any"')}
+      ${f('年利率（%）','annualRate','number',card.annualRate!=null?pct(card.annualRate):'0.2','step="any"')}
+    </div><div class="hint">基准余额是开始记账时的金额。已设置的资金变动会自动累加到当前余额，不用手动改这里。${a==='edit-card'?`当前余额约 ¥${fmt0(cardCurrent(data.cards.find(x=>x.id===id)||card))}。`:''}</div>`,v=>{
+      const item={id:card.id||uid(),name:v.name||'未命名账户',bank:v.bank||'',balance:num(v.balance),annualRate:normRate(num(v.annualRate)/100),flows:card.flows||[],rateEvents:card.rateEvents||[]};
+      if(a==='edit-card'){const i=data.cards.findIndex(x=>x.id===id);if(i>=0)data.cards[i]=item;}
+      else data.cards.push(item);
+      markMine();save();render();toast('已保存');
+    });return;
+  }
+  if(a==='del-card'){
+    if(confirm('确定删除这张银行卡？')){data.cards=data.cards.filter(x=>x.id!==id);markMine();save();render();toast('已删除');}
+    return;
+  }
+  if(a==='add-flow'||a==='edit-flow'){
+    const card=data.cards.find(x=>x.id===id);
+    if(!card)return;
+    const fid=btn.dataset.fid;
+    const old=a==='edit-flow'?(card.flows||[]).find(x=>x.id===fid):null;
+    if(a==='edit-flow'&&!old)return;
+    const isOnce=old?old.mode==='once':false;
+    const everyN=old?num(old.everyN)||1:1;
+    openModal(old?'编辑资金变动':'添加资金变动',`<div class="form-grid">
+      <div class="field full"><label>类型</label><select data-field="type">
+        <option value="in" ${(!old||old.type==='in')?'selected':''}>存入（转钱进来）</option>
+        <option value="out" ${(old&&old.type==='out')?'selected':''}>取出（转钱出去）</option>
+      </select></div>
+      ${f('金额（元）','amount','number',old?String(num(old.amount)):'1000','step="any"')}
+      <div class="field full"><label>频率</label><select data-field="mode" id="flow-mode">
+        <option value="once" ${isOnce?'selected':''}>一次性（只在起始月发生）</option>
+        <option value="every" ${!isOnce?'selected':''}>重复（每月或每隔 N 个月）</option>
+      </select></div>
+      <div class="field" id="everyN-wrap" style="${isOnce?'display:none':''}"><label>每隔几个月</label><input type="number" data-field="everyN" step="1" min="1" value="${everyN}"></div>
+      ${monthField('起始月份','startYM',old?old.startYM:CUR_YM)}
+      ${monthField('结束月份（可选）','endYM',old&&old.endYM?old.endYM:'',true)}
+    </div><div class="hint">起始月份早于当前月的部分会自动累加到当前余额；结束月份留空表示一直持续。每月 1 日生效。</div>`,v=>{
+      if(num(v.amount)<=0){toast('金额需大于 0');return false;}
+      if(v.mode==='every'&&num(v.everyN)<1){toast('间隔需至少 1 个月');return false;}
+      const item={id:old?old.id:uid(),type:v.type==='out'?'out':'in',amount:num(v.amount),
+        mode:v.mode==='once'?'once':'every',everyN:v.mode==='once'?1:Math.max(1,Math.round(num(v.everyN))),
+        startYM:v.startYM||CUR_YM,endYM:v.endYM||''};
+      card.flows=card.flows||[];
+      if(old) card.flows[card.flows.indexOf(old)]=item;
+      else card.flows.push(item);
+      card.flows.sort((x,y)=>x.startYM.localeCompare(y.startYM));
+      markMine();save();render();toast(old?'已修改':'已添加资金变动');
+    });
+    // 频率切换时显示/隐藏间隔输入
+    const modeSel=document.getElementById('flow-mode');
+    if(modeSel) modeSel.addEventListener('change',()=>{
+      const wrap=document.getElementById('everyN-wrap');
+      if(wrap) wrap.style.display=modeSel.value==='once'?'none':'';
+    });
+    return;
+  }
+  if(a==='del-flow'){
+    const card=data.cards.find(x=>x.id===id);
+    if(!card)return;
+    const fid=btn.dataset.fid;
+    card.flows=(card.flows||[]).filter(x=>x.id!==fid);
+    markMine();save();render();toast('已删除变动');return;
+  }
+  if(a==='add-card-rate'||a==='edit-card-rate'){
+    const card=data.cards.find(x=>x.id===id);
+    if(!card)return;
+    const fid=btn.dataset.fid;
+    const old=a==='edit-card-rate'?(card.rateEvents||[]).find(x=>x.id===fid):null;
+    if(a==='edit-card-rate'&&!old)return;
+    openModal(old?'调整利率':'调整利率',`<div class="form-grid">
+      ${monthField('生效月份','ym',old?old.ym:CUR_YM)}
+      ${f('新的年利率（%）','rate','number',old?pct(old.rate):pct(rateAt(card,CUR_YM)),'step="any"')}
+    </div><div class="hint">从生效月份起按新利率计息，之前月份不受影响；历史利息会按新利率重新计算并影响当前余额。当前利率 ${pct(rateAt(card,CUR_YM))}%。</div>`,v=>{
+      if(!v.ym){toast('请选择生效月份');return false;}
+      card.rateEvents=card.rateEvents||[];
+      const item={id:old?old.id:uid(),ym:v.ym,rate:normRate(num(v.rate)/100)};
+      if(old) card.rateEvents[card.rateEvents.indexOf(old)]=item;
+      else card.rateEvents.push(item);
+      card.rateEvents.sort((x,y)=>x.ym.localeCompare(y.ym));
+      markMine();save();render();toast(old?'利率已修改':'利率已调整');
+    });return;
+  }
+  if(a==='del-card-rate'){
+    const card=data.cards.find(x=>x.id===id);
+    if(!card)return;
+    const fid=btn.dataset.fid;
+    card.rateEvents=(card.rateEvents||[]).filter(x=>x.id!==fid);
+    markMine();save();render();toast('已删除利率调整');return;
+  }
+});
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+render();
+</script>
+</body>
+</html>

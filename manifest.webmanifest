@@ -1,0 +1,16 @@
+{
+  "name": "钱袋 · 房贷与资金管理",
+  "short_name": "钱袋",
+  "description": "管理房贷月供、提前还款、利率变更与多张银行卡余额利息",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6fb",
+  "theme_color": "#4f46e5",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
