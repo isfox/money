@@ -29,13 +29,44 @@ header{display:flex;align-items:center;justify-content:space-between;padding:22p
 .logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#6366f1,#4338ca);display:grid;place-items:center;color:#fff;font-weight:800;font-size:19px;box-shadow:0 4px 12px rgba(79,70,229,.28)}
 .brand h1{font-size:19px;margin:0;letter-spacing:.5px}
 .brand p{margin:0;font-size:11px;color:var(--faint);letter-spacing:.6px}
-.icon-btn{border:0;background:transparent;color:var(--muted);font-size:19px;padding:6px 8px;cursor:pointer;border-radius:10px}
+/* 点击元素统一放大触摸区（移动端建议 ≥44px） */
+.icon-btn{border:0;background:transparent;color:var(--muted);font-size:19px;min-width:44px;min-height:44px;padding:10px 12px;cursor:pointer;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation}
 .icon-btn:active{background:#e8eaf3}
+/* 文字链接：给足内边距与点击反馈，避免只有几个像素的热区 */
+.link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;color:var(--primary);font-weight:650;font-size:13px;cursor:pointer;border-radius:10px;touch-action:manipulation;user-select:none}
+.link:active{background:var(--primary-soft)}
+.link.danger{color:var(--red)}
+.link.danger:active{background:#fef2f2}
+/* 独立的小操作按钮：改/删等，带浅底和边框，点起来更明确 */
+.mini-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid var(--line);background:#fff;color:var(--text);font-size:13px;font-weight:650;font-family:inherit;border-radius:10px;cursor:pointer;touch-action:manipulation}
+.mini-btn:active{background:var(--primary-soft);border-color:var(--primary);color:var(--primary)}
+.mini-btn.ghost{background:var(--primary-soft);border-color:transparent;color:var(--primary)}
+.mini-btn.ghost:active{background:#e0e7ff}
+.mini-btn.danger{background:#fef2f2;border-color:transparent;color:var(--red)}
+.mini-btn.danger:active{background:#fee2e2}
+.mini-btn.sm{min-height:44px;padding:10px 14px;font-size:12px}
+
+/* 行内操作按钮：视觉紧凑统一，点击热区仍保持 ≥44px */
+.op-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:5px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--text);font-size:12.5px;font-weight:650;font-family:inherit;line-height:1.2;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+.op-btn::before{content:"";position:absolute;inset:-7px -3px}
+.op-btn.pri{background:var(--primary-soft);border-color:transparent;color:var(--primary)}
+.op-btn.quiet{background:transparent;border-color:transparent;color:var(--muted);padding:5px 9px}
+.op-btn.quiet.pri{color:var(--primary)}
+.op-btn.danger{background:#fef2f2;border-color:transparent;color:var(--red)}
+.op-btn.quiet.danger{background:transparent;color:var(--red)}
+.op-btn:active{background:var(--primary-soft);border-color:transparent;color:var(--primary)}
+.op-btn.danger:active{background:#fee2e2;color:var(--red)}
+.op-zone{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.op-meta{font-size:11px;color:var(--faint);margin-bottom:6px}
+.op-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.op-row+.op-row{margin-top:2px}
+.op-row.sub .op-btn{font-size:12px}
 
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
 .card.tight{padding:14px 16px}
 .section-title{font-size:13px;font-weight:700;color:var(--muted);margin:24px 2px 10px;display:flex;align-items:center;justify-content:space-between}
-.section-title .link{font-size:12px;color:var(--primary);font-weight:600;cursor:pointer}
+.section-title{margin:24px 2px 10px}
+.section-title .link{font-size:13px;color:var(--primary);font-weight:650;cursor:pointer;padding:10px 12px;margin:-10px -12px}
 
 .hero{background:linear-gradient(135deg,#4f46e5,#3730a3);color:#fff;position:relative;overflow:hidden}
 .hero:after{content:"";position:absolute;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.07);right:-70px;top:-90px}
@@ -64,14 +95,14 @@ header{display:flex;align-items:center;justify-content:space-between;padding:22p
 .row .rv{font-weight:750;font-variant-numeric:tabular-nums}
 .row .rd{font-size:11px;color:var(--faint);margin-top:2px}
 
-.btn{border:0;border-radius:12px;padding:11px 16px;font-size:14px;font-weight:650;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn{border:0;border-radius:12px;min-height:46px;padding:12px 18px;font-size:14px;font-weight:650;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;touch-action:manipulation}
 .btn.primary{background:var(--primary);color:#fff}
 .btn.primary:active{background:#4338ca}
 .btn.ghost{background:var(--primary-soft);color:var(--primary)}
 .btn.ghost:active{background:#e0e7ff}
 .btn.line{background:#fff;color:var(--text);border:1px solid var(--line)}
 .btn.danger{background:#fef2f2;color:var(--red)}
-.btn.sm{padding:8px 12px;font-size:12px;border-radius:10px}
+.btn.sm{min-height:44px;padding:10px 14px;font-size:13px;border-radius:10px}
 .btn.full{width:100%}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0 4px}
 
@@ -81,11 +112,11 @@ header{display:flex;align-items:center;justify-content:space-between;padding:22p
 .field label{font-size:12px;color:var(--muted);font-weight:600}
 .field input,.field select{
   width:100%;border:1px solid var(--line);background:#fbfcfe;border-radius:11px;
-  padding:10px 11px;font-size:14px;font-family:inherit;color:var(--text);outline:none;
+  min-height:48px;padding:12px 12px;font-size:16px;font-family:inherit;color:var(--text);outline:none;
 }
 .field input:focus,.field select:focus{border-color:var(--primary);background:#fff}
 .ym-row{display:flex;gap:10px}
-.ym-row select{flex:1;min-width:0;font-size:14px}
+.ym-row select{flex:1;min-width:0;font-size:16px}
 .hint{font-size:11px;color:var(--faint);line-height:1.6;margin-top:10px}
 
 .tag{display:inline-block;font-size:10px;padding:2px 7px;border-radius:6px;background:var(--primary-soft);color:var(--primary);font-weight:700;margin-left:6px;vertical-align:middle}
@@ -121,9 +152,10 @@ tr:last-child td{border-bottom:0}
   display:flex;padding:8px 12px calc(8px + env(safe-area-inset-bottom));max-width:560px;margin:0 auto;
   border-radius:18px 18px 0 0;box-shadow:0 -4px 20px rgba(17,24,39,.05)
 }
-.tabbar button{flex:1;border:0;background:transparent;color:var(--faint);font-family:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:4px}
-.tabbar button .ic{font-size:20px;line-height:1}
+.tabbar button{flex:1;border:0;background:transparent;color:var(--faint);font-family:inherit;font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer;min-height:56px;padding:6px 4px;border-radius:12px;touch-action:manipulation}
+.tabbar button .ic{font-size:22px;line-height:1}
 .tabbar button.on{color:var(--primary);font-weight:700}
+.tabbar button:active{background:var(--primary-soft)}
 
 .mask{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:50;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:#fff;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto}
@@ -784,7 +816,7 @@ function viewMortgage(){
       <div class="event-ico ${e.type}">${e.type==='rate'?'%':'↘'}</div>
       <div class="ei"><div class="et">${e.type==='rate'?'利率调整为 '+pct(e.rate)+'%':'提前还款 ¥'+fmt0(e.amount)}<span class="tag ${e.type==='rate'?'':'o'}">${e.type==='rate'?'利率':'提前还款'}</span></div>
       <div class="ed">${esc(e.ym)} 生效${e.type==='prepay'?' · '+(e.mode==='shorten'?'缩短年限':'减少月供'):''}</div></div>
-      <button class="icon-btn" data-action="edit-${e.type}" data-id="${e.id}" title="编辑" style="font-size:14px">✎</button>
+      <button class="icon-btn" data-action="edit-${e.type}" data-id="${e.id}" title="编辑">✎</button>
       <button class="icon-btn" data-action="del-event" data-id="${e.id}" title="删除">×</button>
     </div>`).join(''):`<div class="note">暂无记录。修改利率或提前还款后，从指定月份起自动重新计算后续月供。</div>`}
   </div>
@@ -857,16 +889,22 @@ function viewCards(){
       return `<div style="padding:12px 0;border-bottom:1px solid var(--line)">
         <div class="row" style="border:0;padding:0">
           <div class="l"><div class="t">${esc(card.name)} <span class="tag g">${pct(nowRate)}%</span></div><div class="d">${esc(card.bank||'未填写银行')} · 月息 ¥${fmt0(cur*nowRate/12)}</div></div>
-          <div class="r"><div class="rv">¥${fmt0(cur)}</div><div class="rd"><span class="link" data-action="edit-card" data-id="${card.id}">编辑</span> · <span class="link" data-action="del-card" data-id="${card.id}">删除</span></div></div>
+          <div class="r"><div class="rv">¥${fmt0(cur)}</div></div>
         </div>
         ${thisNet?`<div style="font-size:11px;color:${thisNet>0?'var(--green)':'var(--orange)'};margin-top:4px">本月${thisNet>0?'存入':'取出'} ¥${fmt0(Math.abs(thisNet))}${num(card.balance)!==cur?` · 基准余额 ¥${fmt0(card.balance)}`:''}</div>`:''}
-        ${flows.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--green-soft)">${flows.map(f=>`<div style="font-size:11px;color:var(--muted);padding:3px 0">${flowDesc(f)} <span class="link" data-action="edit-flow" data-id="${card.id}" data-fid="${f.id}">改</span> <span class="link" data-action="del-flow" data-id="${card.id}" data-fid="${f.id}">删</span></div>`).join('')}</div>`:''}
-        ${rates.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--primary-soft)">${rates.map(e=>`<div style="font-size:11px;color:var(--muted);padding:3px 0">利率 ${pct(e.rate)}% · ${esc(e.ym)} 起 <span class="link" data-action="edit-card-rate" data-id="${card.id}" data-fid="${e.id}">改</span> <span class="link" data-action="del-card-rate" data-id="${card.id}" data-fid="${e.id}">删</span></div>`).join('')}</div>`:''}
-        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
-          <button class="btn sm ghost" data-action="add-flow" data-id="${card.id}">+ 资金变动</button>
-          <button class="btn sm ghost" data-action="add-card-rate" data-id="${card.id}">+ 利率调整</button>
-          <span style="font-size:11px;color:var(--faint)">12月后 ¥${fmt0(pj.finalBalance)} · 利息 ¥${fmt0(pj.totalInterest)}</span>
+        ${flows.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--green-soft)">${flows.map(f=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0"><span style="font-size:12px;color:var(--muted);flex:1;min-width:0">${flowDesc(f)}</span><button class="op-btn quiet" data-action="edit-flow" data-id="${card.id}" data-fid="${f.id}">✎ 改</button><button class="op-btn quiet danger" data-action="del-flow" data-id="${card.id}" data-fid="${f.id}">× 删</button></div>`).join('')}</div>`:''}
+        ${rates.length?`<div style="margin:8px 0 0 0;padding-left:10px;border-left:2px solid var(--primary-soft)">${rates.map(e=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0"><span style="font-size:12px;color:var(--muted);flex:1;min-width:0">利率 ${pct(e.rate)}% · ${esc(e.ym)} 起</span><button class="op-btn quiet" data-action="edit-card-rate" data-id="${card.id}" data-fid="${e.id}">✎ 改</button><button class="op-btn quiet danger" data-action="del-card-rate" data-id="${card.id}" data-fid="${e.id}">× 删</button></div>`).join('')}</div>`:''}
+        <div class="op-zone">
+          <div class="op-row">
+            <button class="op-btn pri" data-action="add-flow" data-id="${card.id}">+ 资金变动</button>
+            <button class="op-btn pri" data-action="add-card-rate" data-id="${card.id}">+ 利率调整</button>
+          </div>
+          <div class="op-row sub">
+            <button class="op-btn quiet" data-action="edit-card" data-id="${card.id}">✎ 编辑</button>
+            <button class="op-btn quiet danger" data-action="del-card" data-id="${card.id}">× 删除</button>
+          </div>
         </div>
+        <div style="font-size:11px;color:var(--faint);margin-top:6px">12月后 ¥${fmt0(pj.finalBalance)} · 利息 ¥${fmt0(pj.totalInterest)}</div>
       </div>`;
     }).join(''):`<div class="note">还没有银行卡，点击右上角添加。</div>`}
   </div>
@@ -894,19 +932,19 @@ function invCard(x){
         ${x.float<0&&x.breakeven>0?`<span style="color:var(--faint)">回本还需 +${(x.breakeven*100).toFixed(2)}%</span>`:''}
         ${x.realized?`<span style="color:${plColor(x.realized)}">已实现 ${signedFmt(x.realized)}</span>`:''}
       </div>
-      <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
-        <span style="font-size:11px;color:var(--faint)">现价 ¥${fmtUnit(x.price)}${x.priceDate?' · 截至 '+esc(x.priceDate):''}${x.note?' · '+esc(x.note):''}</span>
-        <span style="margin-left:auto;display:flex;gap:10px">
-          <span class="link" data-action="buy-inv" data-id="${x.id}">+ 买入</span>
-          <span class="link" data-action="sell-inv" data-id="${x.id}">− 卖出</span>
-          <span class="link" data-action="inv-trades" data-id="${x.id}">流水${x.trades.length?'('+x.trades.length+')':''}</span>
-        </span>
-      </div>
-      <div style="display:flex;gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
-        <span class="link" data-action="refresh-inv" data-id="${x.id}">↻ 刷新</span>
-        <span class="link" data-action="update-inv-price" data-id="${x.id}">手动填</span>
-        <span class="link" data-action="edit-inv" data-id="${x.id}">编辑</span>
-        <span class="link" data-action="del-inv" data-id="${x.id}">删除</span>
+      <div class="op-zone">
+        <div class="op-meta">现价 ¥${fmtUnit(x.price)}${x.priceDate?' · 截至 '+esc(x.priceDate):''}${x.note?' · '+esc(x.note):''}</div>
+        <div class="op-row">
+          <button class="op-btn pri" data-action="buy-inv" data-id="${x.id}">+ 买入</button>
+          <button class="op-btn pri" data-action="sell-inv" data-id="${x.id}">− 卖出</button>
+          <button class="op-btn" data-action="inv-trades" data-id="${x.id}">流水${x.trades.length?'('+x.trades.length+')':''}</button>
+        </div>
+        <div class="op-row sub">
+          <button class="op-btn quiet pri" data-action="refresh-inv" data-id="${x.id}">↻ 刷新</button>
+          <button class="op-btn quiet" data-action="update-inv-price" data-id="${x.id}">手动填</button>
+          <button class="op-btn quiet" data-action="edit-inv" data-id="${x.id}">编辑</button>
+          <button class="op-btn quiet danger" data-action="del-inv" data-id="${x.id}">删除</button>
+        </div>
       </div>
     </div>`;
 }
@@ -1282,9 +1320,10 @@ document.addEventListener('click',e=>{
           <div><span class="tag ${t.type==='buy'?'':'g'}">${t.type==='buy'?'买入':'卖出'}</span> <b style="font-size:13px">${fmtShares(t.shares)} 份</b> @ ¥${fmtUnit(t.price)}</div>
           <div style="font-size:12px;color:var(--muted)">${esc(t.ymd)}</div>
         </div>
-        <div style="font-size:11px;color:var(--faint);margin-top:3px">金额 ¥${fmt(amt)}${dec(t.fee)?' · 费用 ¥'+fmt(t.fee):''}${t.note?' · '+esc(t.note):''}
-          <span class="link" data-action="edit-trade" data-id="${inv.id}" data-fid="${t.id}">改</span>
-          <span class="link" data-action="del-trade" data-id="${inv.id}" data-fid="${t.id}">删</span>
+        <div style="font-size:11px;color:var(--faint);margin-top:3px">金额 ¥${fmt(amt)}${dec(t.fee)?' · 费用 ¥'+fmt(t.fee):''}${t.note?' · '+esc(t.note):''}</div>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button class="op-btn quiet" data-action="edit-trade" data-id="${inv.id}" data-fid="${t.id}">✎ 改</button>
+          <button class="op-btn quiet danger" data-action="del-trade" data-id="${inv.id}" data-fid="${t.id}">× 删</button>
         </div>
       </div>`;
     }).join(''):`<div class="note">还没有交易流水，在持仓卡片上点「+ 买入」或「− 卖出」添加。</div>`;
