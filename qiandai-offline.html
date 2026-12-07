@@ -195,13 +195,13 @@ function toast(msg){
 function defaultData(){
   return {
     demo:true,
-    mortgage:{
-      name:'示例房贷',principal:1000000,annualRate:0.031,startYM:'2020-01',termYears:30,method:'annuity',
+    mortgages:[{
+      id:uid(),name:'示例房贷',principal:1000000,annualRate:0.031,startYM:'2020-01',termYears:30,method:'annuity',
       events:[
         {id:uid(),type:'rate',ym:'2024-01',rate:0.029},
         {id:uid(),type:'prepay',ym:'2025-06',amount:200000,mode:'shorten'}
       ]
-    },
+    }],
     cards:[
       {id:uid(),name:'日常活期',bank:'工商银行',balance:52000,annualRate:0.002},
       {id:uid(),name:'三年定期',bank:'建设银行',balance:150000,annualRate:0.0215}
@@ -216,19 +216,35 @@ function load(){
     if(!raw) return defaultData();
     const d=JSON.parse(raw);
     if(!d||typeof d!=='object') return defaultData();
-    d.mortgage=d.mortgage||null; d.cards=Array.isArray(d.cards)?d.cards:[];
-    d.investments=Array.isArray(d.investments)?d.investments:[];
-    normalizeRates(d);
+    normalizeDataShape(d);
     return d;
   }catch(e){ return defaultData(); }
 }
 function save(){ localStorage.setItem(KEY,JSON.stringify(data)); }
 function markMine(){ data.demo=false; }
-function normalizeRates(d){
-  if(d.mortgage){
-    d.mortgage.annualRate=normRate(d.mortgage.annualRate);
-    (d.mortgage.events||[]).forEach(e=>{ if(e.type==='rate') e.rate=normRate(e.rate); });
+// 旧版单套 mortgage → 多套 mortgages 数组；每套补 id 与 events
+function normalizeDataShape(d){
+  if(!Array.isArray(d.mortgages)) d.mortgages=[];
+  if(d.mortgage&&typeof d.mortgage==='object'&&!Array.isArray(d.mortgage)){
+    const legacy=Object.assign({},d.mortgage,{id:d.mortgage.id||uid()});
+    d.mortgages.unshift(legacy);
+    delete d.mortgage;
   }
+  d.mortgages=d.mortgages.filter(m=>m&&typeof m==='object');
+  d.mortgages.forEach(m=>{
+    if(!m.id) m.id=uid();
+    if(!Array.isArray(m.events)) m.events=[];
+    if(!m.name) m.name='我的房贷';
+  });
+  d.cards=Array.isArray(d.cards)?d.cards:[];
+  d.investments=Array.isArray(d.investments)?d.investments:[];
+  normalizeRates(d);
+}
+function normalizeRates(d){
+  (d.mortgages||[]).forEach(m=>{
+    m.annualRate=normRate(m.annualRate);
+    (m.events||[]).forEach(e=>{ if(e.type==='rate') e.rate=normRate(e.rate); });
+  });
   (d.cards||[]).forEach(c=>{
     c.annualRate=normRate(c.annualRate);
     c.flows=Array.isArray(c.flows)?c.flows:[];
@@ -237,6 +253,8 @@ function normalizeRates(d){
   });
   // 投资：净值日期补日；交易流水规范化
   (d.investments||[]).forEach(inv=>{
+    // 基金子类型：旧数据未标记时按权益类；债券型基金标记为 bond
+    if(inv.type==='fund'&&inv.fundKind!=='bond') inv.fundKind='equity';
     if(!inv.priceDate) return;
     if(/^\d{4}-\d{2}$/.test(inv.priceDate)) inv.priceDate=inv.priceDate+'-01';
   });
@@ -320,8 +338,8 @@ function buildScheduleFull(m){
   }
   return {rows,totalPrepay,totalInterest,totalPrincipal};
 }
-function mortgageStatus(){
-  const m=data.mortgage;
+function mortgageStatus(m){
+  if(!m) m=currentMortgage();
   if(!m) return null;
   const full=buildScheduleFull(m);
   const rows=full.rows;
@@ -346,6 +364,21 @@ function mortgageStatus(){
     progress:Math.min(1,(paidPrincipal+paidPrepay)/Math.max(1,num(m.principal))),
     settled
   };
+}
+function currentMortgage(){
+  const list=data.mortgages||[];
+  if(!list.length) return null;
+  let m=list.find(x=>x.id===state.mortgageId);
+  if(!m){ m=list[0]; state.mortgageId=m.id; }
+  return m;
+}
+// 所有房贷的合计口径
+function mortgageStats(){
+  const list=(data.mortgages||[]).map(m=>({m,s:mortgageStatus(m)})).filter(x=>x.s);
+  const sum=(k)=>list.reduce((t,x)=>t+num(x.s[k]),0);
+  return {list,count:list.length,
+    remainPrincipal:sum('remainPrincipal'),futureInterest:sum('futureInterest'),remainTotal:sum('remainTotal'),
+    nextPay:sum('nextPay'),paidInterest:sum('paidInterest'),paidPrepay:sum('paidPrepay')};
 }
 /* 银行卡：资金变动 + 利率变更 + 利息复利
    flow = { id, type:'in'|'out', amount, startYM, endYM, mode:'once'|'every', everyN }
@@ -449,7 +482,7 @@ function cardStats(){
 }
 
 /* ============================ 投资持仓 ============================
-   inv = { id, type:'fund'|'stock', code, name, shares, costPrice, price, priceDate, note }
+   inv = { id, type:'fund'|'stock', fundKind:'equity'|'bond', code, name, shares, costPrice, price, priceDate, note }
    成本 = 份额 × 成本单价；市值 = 份额 × 最新净值；盈亏 = 市值 − 成本 */
 
 /* ------- 行情自动刷新：静态页直连公开接口（JSONP，零后端） -------
@@ -490,13 +523,18 @@ async function fetchQuote(inv){
   if(inv.type==='fund'){
     const price=Number(f[5]);
     if(!(price>0)) throw new Error('未取到净值');
-    return {price,date:f[8]||'',name};
+    // f[7] 为日涨跌幅(%)，反推昨日净值作为当日盈亏基准
+    const pct=Number(f[7]);
+    const prev=(Number.isFinite(pct)&&pct>-100)?price/(1+pct/100):0;
+    return {price,date:f[8]||'',name,prev:prev>0?prev:0};
   }
   const price=Number(f[3]);
   if(!(price>0)) throw new Error('未取到报价');
   const t=f[30]||'';
   const date=/^\d{14}$/.test(t)?(t.slice(0,4)+'-'+t.slice(4,6)+'-'+t.slice(6,8)):'';
-  return {price,date,name};
+  // f[4] 为昨收价
+  const prev=Number(f[4]);
+  return {price,date,name,prev:prev>0?prev:0};
 }
 // 把查到的行情回填到当前弹窗：名称、净值/现价、净值日期（含年月日三个下拉框）
 function fillInvQuote(root,q,forceName){
@@ -504,6 +542,8 @@ function fillInvQuote(root,q,forceName){
   const priceEl=root.querySelector('[data-field="price"]');
   if(nameEl&&q.name&&(forceName||!String(nameEl.value||'').trim())) nameEl.value=q.name;
   if(priceEl&&q.price>0) priceEl.value=String(q.price);
+  const prevEl=root.querySelector('[data-field="prevPrice"]');
+  if(prevEl&&q.prev>0) prevEl.value=String(q.prev);
   if(q.date){
     const d=String(q.date).split('-');
     const ys=root.querySelector('[data-ym-y="priceDate"]'),ms=root.querySelector('[data-ym-m="priceDate"]'),ds=root.querySelector('[data-ym-d="priceDate"]');
@@ -534,6 +574,7 @@ async function refreshOne(inv){
     const q=await fetchQuote(inv);
     inv.price=q.price;
     if(q.date) inv.priceDate=q.date;
+    if(q.prev>0) inv.prevPrice=q.prev;
     return {ok:true,price:q.price,date:q.date};
   }catch(e){ return {ok:false,msg:e.message||'获取失败'}; }
 }
@@ -603,12 +644,18 @@ function replayInv(inv){
 function invOne(inv){
   const r=replayInv(inv);
   const price=dec(inv.price);
+  const prev=dec(inv.prevPrice);
   const cost=r.shares*r.costPrice;
   const value=r.shares*price;
   const float=value-cost;
   const total=float+r.realized;
   const rate=cost>0?float/cost:0;
-  return {shares:r.shares,costPrice:r.costPrice,realized:r.realized,price,cost,value,float,profit:total,rate,trades:r.trades};
+  // 当日盈亏：份额 ×(现价 − 昨收/昨日净值)；无昨收基准时为 0
+  const dayProfit=prev>0?r.shares*(price-prev):0;
+  const dayRate=prev>0?(price-prev)/prev:0;
+  // 回本涨幅：现价涨多少才能回到成本价（浮亏时为正）
+  const breakeven=price>0?(r.costPrice-price)/price:0;
+  return {shares:r.shares,costPrice:r.costPrice,realized:r.realized,price,prev,cost,value,float,profit:total,rate,dayProfit,dayRate,breakeven,trades:r.trades};
 }
 function invStats(){
   const items=(data.investments||[]).map(inv=>Object.assign({},inv,invOne(inv)));
@@ -617,13 +664,17 @@ function invStats(){
   const totalFloat=sum(items,'float'),totalRealized=sum(items,'realized');
   const totalProfit=totalFloat+totalRealized;
   const totalRate=totalCost>0?totalFloat/totalCost:0;
-  const group=type=>{
-    const arr=items.filter(x=>x.type===type);
+  const totalDay=sum(items,'dayProfit');
+  const prevValue=sum(items.map(x=>({v:x.prev*x.shares})),'v');
+  const totalDayRate=prevValue>0?totalDay/prevValue:0;
+  const group=(type,kind)=>{
+    const arr=items.filter(x=>x.type===type&&(kind===undefined||(x.fundKind||'equity')===kind));
     const cost=sum(arr,'cost'),value=sum(arr,'value');
-    const fl=sum(arr,'float'),rz=sum(arr,'realized');
-    return {count:arr.length,cost,value,float:fl,realized:rz,profit:fl+rz,rate:cost>0?fl/cost:0};
+    const fl=sum(arr,'float'),rz=sum(arr,'realized'),day=sum(arr,'dayProfit');
+    const pv=arr.reduce((s,x)=>s+x.prev*x.shares,0);
+    return {count:arr.length,cost,value,float:fl,realized:rz,profit:fl+rz,rate:cost>0?fl/cost:0,day,dayRate:pv>0?day/pv:0};
   };
-  return {items,totalCost,totalValue,totalFloat,totalRealized,totalProfit,totalRate,fund:group('fund'),stock:group('stock')};
+  return {items,totalCost,totalValue,totalFloat,totalRealized,totalProfit,totalRate,totalDay,totalDayRate,fund:group('fund'),equityFund:group('fund','equity'),bondFund:group('fund','bond'),stock:group('stock')};
 }
 // 涨红跌绿（中国习惯）
 const plColor=v=>num(v)>0?'var(--red)':(num(v)<0?'var(--green)':'var(--muted)');
@@ -631,7 +682,7 @@ const signedPct=v=>(num(v)>0?'+':'')+(num(v)*100).toFixed(2)+'%';
 const signedFmt=n=>(num(n)>0?'+':'')+fmt(n);
 
 /* ============================ 渲染 ============================ */
-let state={tab:'overview',showAll:false,collapseSettings:true,cardShowAll:false};
+let state={tab:'overview',showAll:false,collapseSettings:true,cardShowAll:false,mortgageId:null};
 function render(){
   document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===state.tab));
   const main=document.getElementById('main');
@@ -654,10 +705,10 @@ function backupBanner(){
   return `<div class="banner" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af"><span>${text}</span><span style="flex:0 0 auto;display:flex;gap:6px"><button class="btn sm primary" data-action="export-json">导出</button><button class="btn sm line" data-action="remind-later">稍后</button></span></div>`;
 }
 function viewOverview(){
-  const s=mortgageStatus(); const c=cardStats();
-  const debt=s?s.remainPrincipal:0;
+  const ms=mortgageStats(); const c=cardStats();
+  const debt=ms.remainPrincipal;
   const net=c.total-debt;
-  const monthlyCost=s?s.nextPay:0;
+  const monthlyCost=ms.nextPay;
   const monthlyIncome=c.monthly;
   return `${demoBanner()}${backupBanner()}
   <div class="card hero">
@@ -681,21 +732,30 @@ function viewOverview(){
   <div class="card tight">
     ${(()=>{const iv=invStats();return iv.items.length?`<div class="row"><div class="l"><div class="t">投资总市值</div><div class="d">${iv.items.length} 只持仓 · 总投入 ¥${fmt0(iv.totalCost)}</div></div><div class="r"><div class="rv">¥${fmt0(iv.totalValue)}</div><div class="rd" style="color:${plColor(iv.totalProfit)}">${signedFmt(iv.totalProfit)} · ${signedPct(iv.totalRate)}</div></div></div>`:`<div class="note">还没有持仓，去「投资」添加。</div>`})()}
   </div>
-  <div class="section-title">房贷速览 <span class="link" data-tab="mortgage">查看明细 →</span></div>
+  <div class="section-title">房贷速览 · ${ms.count} 套 <span class="link" data-tab="mortgage">查看明细 →</span></div>
   <div class="card tight">
-    ${s?`<div class="row"><div class="l"><div class="t">${esc(data.mortgage.name)}</div><div class="d">${pct(data.mortgage.annualRate)}% · ${data.mortgage.termYears} 年 · ${data.mortgage.method==='equal'?'等额本金':'等额本息'}</div></div><div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(s.remainTotal)}</div><div class="rd">待还本金+利息</div></div></div>
-    <div class="row"><div class="l"><div class="t">剩余期数</div></div><div class="r"><div class="rv">${s.monthsLeft} 期</div></div></div>`:`<div class="note">还没有房贷，去「房贷」添加。</div>`}
+    ${ms.list.length?ms.list.map(({m,s})=>`<div class="row"><div class="l"><div class="t">${esc(m.name)}</div><div class="d">${pct(m.annualRate)}% · ${m.termYears} 年 · ${m.method==='equal'?'等额本金':'等额本息'} · 剩 ${s.monthsLeft} 期</div></div><div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(s.remainTotal)}</div><div class="rd">待还本金+利息</div></div></div>`).join('')+`<div class="row"><div class="l"><div class="t">合计</div></div><div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(ms.remainTotal)}</div><div class="rd">${ms.count} 套房贷</div></div></div>`:`<div class="note">还没有房贷，去「房贷」添加。</div>`}
   </div>
   <div class="note" style="text-align:center;margin-top:18px">数据仅保存在本机浏览器 · 离线可用</div>`;
 }
 function viewMortgage(){
-  const m=data.mortgage;
-  if(!m) return `${demoBanner()}<div class="card empty"><div class="em">⌂</div><h3>还没有房贷</h3><p>添加后可自动计算月供、剩余本金与利息</p><button class="btn primary" data-action="add-mortgage">添加房贷</button></div>`;
-  const s=mortgageStatus();
+  const m=currentMortgage();
+  if(!m) return `${demoBanner()}${backupBanner()}<div class="card empty"><div class="em">⌂</div><h3>还没有房贷</h3><p>添加后可自动计算月供、剩余本金与利息，支持多套分别管理</p><button class="btn primary" data-action="add-mortgage">添加房贷</button></div>`;
+  const s=mortgageStatus(m);
+  const ms=mortgageStats();
   const methodName=m.method==='equal'?'等额本金':'等额本息';
   const events=(m.events||[]).slice().sort((a,b)=>String(a.ym).localeCompare(String(b.ym)));
   const schedule=state.showAll?s.rows:s.rows.filter(r=>r.ym>=CUR_YM).slice(0,12);
   return `${demoBanner()}${backupBanner()}
+  <div class="section-title"><span>我的房贷 · ${ms.count} 套</span><span class="link" data-action="add-mortgage">+ 添加房贷</span></div>
+  <div class="card tight">
+    ${ms.list.map(({m:x,s:xs})=>`<div class="row" style="cursor:pointer;${x.id===m.id?'background:var(--primary-soft);border-radius:8px':''}" data-action="select-mortgage" data-id="${x.id}">
+      <div class="l"><div class="t">${esc(x.name)}${x.id===m.id?'<span class="tag">当前</span>':''}</div><div class="d">¥${fmt0(x.principal)} · ${pct(x.annualRate)}% · ${x.method==='equal'?'等额本金':'等额本息'}</div></div>
+      <div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(xs.remainTotal)}</div><div class="rd">待还 · 月供 ¥${fmt0(xs.nextPay)}</div></div>
+    </div>`).join('')}
+    ${ms.count>1?`<div class="row" style="border-top:1px solid var(--line)"><div class="l"><div class="t">全部合计</div></div><div class="r"><div class="rv" style="color:var(--orange)">¥${fmt0(ms.remainTotal)}</div><div class="rd">月供 ¥${fmt0(ms.nextPay)}</div></div></div>`:''}
+  </div>
+  <div class="section-title"><span>「${esc(m.name)}」明细</span></div>
   <div class="card hero">
     <div class="label">待还总额 · 剩余本金 + 未来利息</div>
     <div class="amount">¥ ${fmt(s.remainTotal)}</div>
@@ -819,16 +879,21 @@ function viewCards(){
   </div>
   <div class="note" style="margin-top:14px">利息为估算：每月按月初余额（含当月存/取）× 年利率 ÷ 12 计算，并滚入本金继续生息（复利）。利率调整从指定月份月初生效，之前月份不受影响。实际计息以银行公告为准。</div>`;
 }
-function invTypeTag(t){
-  return t==='fund'?`<span class="tag g">基金</span>`:`<span class="tag">股票</span>`;
+function invTypeTag(x){
+  if(x.type==='stock') return `<span class="tag">股票</span>`;
+  return (x.fundKind||'equity')==='bond'?`<span class="tag o">债券基金</span>`:`<span class="tag g">权益基金</span>`;
 }
 function invCard(x){
   return `<div style="padding:12px 0;border-bottom:1px solid var(--line)">
       <div class="row" style="border:0;padding:0">
-        <div class="l"><div class="t">${esc(x.name||x.code||'未命名')}</div><div class="d">${esc(x.code||'无代码')} · ${fmtShares(x.shares)} 份 × 成本 ¥${fmtUnit(x.costPrice)}</div></div>
+        <div class="l"><div class="t">${esc(x.name||x.code||'未命名')} ${invTypeTag(x)}</div><div class="d">${esc(x.code||'无代码')} · ${fmtShares(x.shares)} 份 × 成本 ¥${fmtUnit(x.costPrice)}</div></div>
         <div class="r"><div class="rv">¥${fmt(x.value)}</div><div class="rd" style="color:${plColor(x.float)}">浮盈 ${signedFmt(x.float)} · ${signedPct(x.rate)}</div></div>
       </div>
-      ${x.realized?`<div style="font-size:11px;color:${plColor(x.realized)};margin-top:4px">已实现盈亏 ${signedFmt(x.realized)}</div>`:''}
+      <div style="display:flex;gap:12px;margin-top:5px;flex-wrap:wrap;font-size:11px">
+        ${x.prev>0?`<span style="color:${plColor(x.dayProfit)}">当日 ${signedFmt(x.dayProfit)} · ${signedPct(x.dayRate)}</span>`:`<span style="color:var(--faint)">当日 —（刷新后显示）</span>`}
+        ${x.float<0&&x.breakeven>0?`<span style="color:var(--faint)">回本还需 +${(x.breakeven*100).toFixed(2)}%</span>`:''}
+        ${x.realized?`<span style="color:${plColor(x.realized)}">已实现 ${signedFmt(x.realized)}</span>`:''}
+      </div>
       <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
         <span style="font-size:11px;color:var(--faint)">现价 ¥${fmtUnit(x.price)}${x.priceDate?' · 截至 '+esc(x.priceDate):''}${x.note?' · '+esc(x.note):''}</span>
         <span style="margin-left:auto;display:flex;gap:10px">
@@ -847,7 +912,7 @@ function invCard(x){
 }
 function viewInvest(){
   const st=invStats();
-  const fund=st.fund,stock=st.stock;
+  const equityFund=st.equityFund,bondFund=st.bondFund,stock=st.stock;
   return `${demoBanner()}${backupBanner()}
   <div class="card hero">
     <div class="label">投资持仓总市值</div>
@@ -859,25 +924,30 @@ function viewInvest(){
     </div>
   </div>
   <div class="stats">
-    <div class="stat"><div class="k">总收益率</div><div class="v small" style="color:${plColor(st.totalRate)}">${signedPct(st.totalRate)}</div></div>
-    <div class="stat"><div class="k">浮动盈亏</div><div class="v small" style="color:${plColor(st.totalFloat)}">${signedFmt(st.totalFloat)}</div></div>
+    <div class="stat"><div class="k">当日盈亏</div><div class="v small" style="color:${plColor(st.totalDay)}">${signedFmt(st.totalDay)} <span style="font-size:11px">${signedPct(st.totalDayRate)}</span></div></div>
+    <div class="stat"><div class="k">持仓浮盈</div><div class="v small" style="color:${plColor(st.totalFloat)}">${signedFmt(st.totalFloat)}</div></div>
     <div class="stat"><div class="k">已实现盈亏</div><div class="v small" style="color:${plColor(st.totalRealized)}">${signedFmt(st.totalRealized)}</div></div>
-    <div class="stat"><div class="k">持仓数</div><div class="v small">${st.items.length} 只</div></div>
+    <div class="stat"><div class="k">总收益率</div><div class="v small" style="color:${plColor(st.totalRate)}">${signedPct(st.totalRate)}</div></div>
   </div>
   <div class="card tight" style="margin-top:12px">
-    <div class="row"><div class="l"><div class="t">基金 ${fund.count} 只</div><div class="d">市值 ¥${fmt0(fund.value)} · 浮盈 ${signedFmt(fund.float)}${fund.realized?' · 已实现 '+signedFmt(fund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(fund.rate)}">${signedPct(fund.rate)}</div></div></div>
-    <div class="row"><div class="l"><div class="t">股票 ${stock.count} 只</div><div class="d">市值 ¥${fmt0(stock.value)} · 浮盈 ${signedFmt(stock.float)}${stock.realized?' · 已实现 '+signedFmt(stock.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(stock.rate)}">${signedPct(stock.rate)}</div></div></div>
+    <div class="row"><div class="l"><div class="t">权益类基金 ${equityFund.count} 只</div><div class="d">市值 ¥${fmt0(equityFund.value)} · 当日 <span style="color:${plColor(equityFund.day)}">${signedFmt(equityFund.day)}</span> · 浮盈 ${signedFmt(equityFund.float)}${equityFund.realized?' · 已实现 '+signedFmt(equityFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(equityFund.rate)}">${signedPct(equityFund.rate)}</div></div></div>
+    <div class="row"><div class="l"><div class="t">债券类基金 ${bondFund.count} 只</div><div class="d">市值 ¥${fmt0(bondFund.value)} · 当日 <span style="color:${plColor(bondFund.day)}">${signedFmt(bondFund.day)}</span> · 浮盈 ${signedFmt(bondFund.float)}${bondFund.realized?' · 已实现 '+signedFmt(bondFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(bondFund.rate)}">${signedPct(bondFund.rate)}</div></div></div>
+    <div class="row"><div class="l"><div class="t">股票 ${stock.count} 只</div><div class="d">市值 ¥${fmt0(stock.value)} · 当日 <span style="color:${plColor(stock.day)}">${signedFmt(stock.day)}</span> · 浮盈 ${signedFmt(stock.float)}${stock.realized?' · 已实现 '+signedFmt(stock.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(stock.rate)}">${signedPct(stock.rate)}</div></div></div>
   </div>
   <div class="section-title"><span>持仓管理</span><span><span class="link" data-action="refresh-all-inv">↻ 全部刷新</span></span></div>
-  <div class="section-title"><span>基金持仓</span><span class="link" data-action="add-inv" data-invtype="fund">+ 添加基金</span></div>
+  <div class="section-title"><span>权益类基金持仓</span><span class="link" data-action="add-inv" data-invtype="fund" data-invkind="equity">+ 添加权益基金</span></div>
   <div class="card tight">
-    ${(()=>{const arr=st.items.filter(x=>x.type==='fund');return arr.length?arr.map(invCard).join(''):`<div class="note">还没有基金持仓，点右上角添加。</div>`;})()}
+    ${(()=>{const arr=st.items.filter(x=>x.type==='fund'&&(x.fundKind||'equity')==='equity');return arr.length?arr.map(invCard).join(''):`<div class="note">还没有权益类基金，点右上角添加。</div>`;})()}
+  </div>
+  <div class="section-title"><span>债券类基金持仓</span><span class="link" data-action="add-inv" data-invtype="fund" data-invkind="bond">+ 添加债券基金</span></div>
+  <div class="card tight">
+    ${(()=>{const arr=st.items.filter(x=>x.type==='fund'&&x.fundKind==='bond');return arr.length?arr.map(invCard).join(''):`<div class="note">还没有债券类基金，点右上角添加。</div>`;})()}
   </div>
   <div class="section-title"><span>股票持仓</span><span class="link" data-action="add-inv" data-invtype="stock">+ 添加股票</span></div>
   <div class="card tight">
     ${(()=>{const arr=st.items.filter(x=>x.type==='stock');return arr.length?arr.map(invCard).join(''):`<div class="note">还没有股票持仓，点右上角添加。</div>`;})()}
   </div>
-  <div class="note" style="margin-top:14px">「↻ 刷新」从公开行情接口（腾讯）读取最新价，静态页直连、无需后端；失败时可用「手动填」。股票为盘中实时价，场外基金为已公布净值（通常当天晚上更新，QDII 更晚）。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</div>`;
+  <div class="note" style="margin-top:14px">「↻ 刷新」从公开行情接口（腾讯）读取最新价，静态页直连、无需后端；失败时可用「手动填」。股票为盘中实时价，基金（权益类 / 债券类）为已公布单位净值（通常当天晚上更新，QDII 更晚）。基金按类别拆成权益类与债券类两个分组，行情接口与计算方式相同。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</div>`;
 }
 
 /* ============================ 弹窗 ============================ */
@@ -966,7 +1036,7 @@ document.addEventListener('click',e=>{
   }
   if(a==='clear-all'){
     if(confirm('确定清空所有数据？此操作不可撤销。')){
-      data={demo:false,mortgage:null,cards:[],investments:[]};save();closeModal();state.tab='mortgage';render();toast('已清空');
+      data={demo:false,mortgages:[],cards:[],investments:[]};state.mortgageId=null;save();closeModal();state.tab='mortgage';render();toast('已清空');
     }
     return;
   }
@@ -996,14 +1066,15 @@ document.addEventListener('click',e=>{
       const reader=new FileReader();
       reader.onload=()=>{
         try{ const d=JSON.parse(reader.result); if(!d||typeof d!=='object')throw 0;
-          data=d;data.mortgage=data.mortgage||null;data.cards=Array.isArray(data.cards)?data.cards:[];
-          data.investments=Array.isArray(data.investments)?data.investments:[];
-          normalizeRates(data);save();closeModal();render();toast('导入成功');
+          data=d;normalizeDataShape(data);state.mortgageId=null;save();closeModal();render();toast('导入成功');
         }catch(err){ toast('文件格式不正确'); }
       };
       reader.readAsText(file);
     };
     inp.click();return;
+  }
+  if(a==='select-mortgage'){
+    state.mortgageId=id;state.showAll=false;state.collapseSettings=true;render();return;
   }
   if(a==='add-mortgage'){
     openModal('添加房贷',`<div class="form-grid">
@@ -1015,67 +1086,73 @@ document.addEventListener('click',e=>{
       <div class="field full"><label>还款方式</label><select data-field="method"><option value="annuity">等额本息</option><option value="equal">等额本金</option></select></div>
     </div>`,v=>{
       if(dec(v.principal)<=0||num(v.termYears)<=0){toast('金额和年限需大于 0');return false;}
-      data.mortgage={name:v.name||'我的房贷',principal:dec(v.principal),annualRate:normRate(dec(v.annualRate)/100),
+      const nm={id:uid(),name:v.name||'我的房贷',principal:dec(v.principal),annualRate:normRate(dec(v.annualRate)/100),
         startYM:v.startYM||CUR_YM,termYears:num(v.termYears),method:v.method==='equal'?'equal':'annuity',events:[]};
-      markMine();save();render();toast('已添加');
+      data.mortgages=data.mortgages||[];data.mortgages.push(nm);state.mortgageId=nm.id;
+      markMine();save();render();toast('已添加，可继续添加下一套');
     });return;
   }
   if(a==='save-mortgage'){
     syncYM(document);
-    const root=document.getElementById('modal-root');
+    const m=currentMortgage();if(!m)return;
     const vals={};document.querySelectorAll('[data-field]').forEach(el=>vals[el.dataset.field]=el.value);
     if(num(vals.principal)<=0||num(vals.termYears)<=0){toast('金额和年限需大于 0');return;}
-    Object.assign(data.mortgage,{name:vals.name||'我的房贷',principal:num(vals.principal),annualRate:normRate(num(vals.annualRate)/100),
+    Object.assign(m,{name:vals.name||'我的房贷',principal:dec(vals.principal),annualRate:normRate(dec(vals.annualRate)/100),
       startYM:vals.startYM||CUR_YM,termYears:num(vals.termYears),method:vals.method==='equal'?'equal':'annuity'});
     markMine();save();render();toast('已保存');return;
   }
   if(a==='del-mortgage'){
-    if(confirm('确定删除这套房贷？')){data.mortgage=null;markMine();save();render();toast('已删除');}
+    const m=currentMortgage();if(!m)return;
+    if(confirm('确定删除「'+m.name+'」这套房贷？此操作不可撤销。')){
+      data.mortgages=data.mortgages.filter(x=>x.id!==m.id);
+      state.mortgageId=data.mortgages.length?data.mortgages[0].id:null;
+      markMine();save();render();toast('已删除');
+    }
     return;
   }
   if(a==='add-rate'||a==='edit-rate'){
-    if(!data.mortgage)return;
+    const m=currentMortgage();if(!m)return;
     const editing=a==='edit-rate';
-    const old=editing?data.mortgage.events.find(x=>x.id===id):null;
+    const old=editing?m.events.find(x=>x.id===id):null;
     if(editing&&!old)return;
-    openModal(editing?'编辑利率变更':'修改利率',`<div class="form-grid">
+    openModal(editing?'编辑利率变更 · '+m.name:'修改利率 · '+m.name,`<div class="form-grid">
       ${monthField('生效月份','ym',old?old.ym:CUR_YM)}
-      ${f('新的年利率（%）','rate','number',old?pct(old.rate):pct(data.mortgage.annualRate),'inputmode="decimal"')}
-    </div><div class="hint">生效月份可选过去的任意月份（2000 年以后）。从该月起按新利率重算月供，之前的还款记录保持不变。</div>`,v=>{
+      ${f('新的年利率（%）','rate','number',old?pct(old.rate):pct(m.annualRate),'inputmode="decimal"')}
+    </div><div class="hint">生效月份可选过去的任意月份（2000 年以后）。从该月起按新利率重算月供，之前的还款记录保持不变。仅影响「${esc(m.name)}」这套房贷。</div>`,v=>{
       if(!v.ym){toast('请选择生效月份');return false;}
       const item={id:old?old.id:uid(),type:'rate',ym:v.ym,rate:normRate(dec(v.rate)/100)};
-      if(old) data.mortgage.events[data.mortgage.events.indexOf(old)]=item;
-      else data.mortgage.events.push(item);
-      data.mortgage.events.sort((x,y)=>x.ym.localeCompare(y.ym));
+      if(old) m.events[m.events.indexOf(old)]=item;
+      else m.events.push(item);
+      m.events.sort((x,y)=>x.ym.localeCompare(y.ym));
       markMine();save();render();toast(editing?'已修改利率记录':'利率已更新');
     });return;
   }
   if(a==='add-prepay'||a==='edit-prepay'){
-    if(!data.mortgage)return;
+    const m=currentMortgage();if(!m)return;
     const editing=a==='edit-prepay';
-    const old=editing?data.mortgage.events.find(x=>x.id===id):null;
+    const old=editing?m.events.find(x=>x.id===id):null;
     if(editing&&!old)return;
-    const s=mortgageStatus();
-    openModal(editing?'编辑提前还款':'提前还款',`<div class="form-grid">
+    const s=mortgageStatus(m);
+    openModal(editing?'编辑提前还款 · '+m.name:'提前还款 · '+m.name,`<div class="form-grid">
       ${monthField('还款月份','ym',old?old.ym:CUR_YM)}
       ${f('提前还款金额（元）','amount','text',old?String(Math.round(old.amount)):String(Math.round(Math.min(100000,s.remainPrincipal))),'inputmode="decimal"')}
       <div class="field full"><label>还款方式</label><select data-field="mode">
         <option value="shorten" ${(!old||old.mode==='shorten')?'selected':''}>缩短年限（月供基本不变）</option>
         <option value="reduce" ${(old&&old.mode==='reduce')?'selected':''}>减少月供（期数不变）</option>
       </select></div>
-    </div><div class="hint">当前剩余本金约 ¥${fmt0(s.remainPrincipal)}。提前还款按当月月初生效计算。</div>`,v=>{
+    </div><div class="hint">「${esc(m.name)}」当前剩余本金约 ¥${fmt0(s.remainPrincipal)}。提前还款按当月月初生效计算。</div>`,v=>{
       if(!v.ym){toast('请选择还款月份');return false;}
       if(dec(v.amount)<=0){toast('金额需大于 0');return false;}
       const item={id:old?old.id:uid(),type:'prepay',ym:v.ym,amount:dec(v.amount),mode:v.mode==='reduce'?'reduce':'shorten'};
-      if(old) data.mortgage.events[data.mortgage.events.indexOf(old)]=item;
-      else data.mortgage.events.push(item);
-      data.mortgage.events.sort((x,y)=>x.ym.localeCompare(y.ym));
+      if(old) m.events[m.events.indexOf(old)]=item;
+      else m.events.push(item);
+      m.events.sort((x,y)=>x.ym.localeCompare(y.ym));
       markMine();save();render();toast(editing?'已修改提前还款':'已记录提前还款');
     });return;
   }
   if(a==='del-event'){
-    if(!data.mortgage)return;
-    data.mortgage.events=data.mortgage.events.filter(x=>x.id!==id);
+    const m=currentMortgage();if(!m)return;
+    m.events=m.events.filter(x=>x.id!==id);
     markMine();save();render();toast('已删除记录');return;
   }
   if(a==='add-card'||a==='edit-card'){
@@ -1251,11 +1328,18 @@ document.addEventListener('click',e=>{
   if(a==='add-inv'||a==='edit-inv'){
     const old=a==='edit-inv'?(data.investments||[]).find(x=>x.id===id):null;
     if(a==='edit-inv'&&!old)return;
-    const presetType=btn.dataset.invtype==='stock'?'stock':'fund';
+    const pt=btn.dataset.invtype;
+    const presetType=(pt==='fund'||pt==='stock')?pt:'fund';
+    const presetKind=btn.dataset.invkind==='bond'?'bond':'equity';
+    const curKind=old?(old.fundKind||'equity'):presetKind;
     openModal(old?'编辑持仓':'添加持仓',`<div class="form-grid">
       <div class="field full"><label>类型</label><select data-field="type">
         <option value="fund" ${(old?old.type==='fund':presetType==='fund')?'selected':''}>基金</option>
         <option value="stock" ${(old?old.type==='stock':presetType==='stock')?'selected':''}>股票</option>
+      </select></div>
+      <div class="field full"><label>基金类别（选基金时有效）</label><select data-field="fundKind">
+        <option value="equity" ${curKind==='equity'?'selected':''}>权益类基金</option>
+        <option value="bond" ${curKind==='bond'?'selected':''}>债券类基金</option>
       </select></div>
       ${f('名称','name','text',old?old.name:'')}
       <div class="field"><label>代码</label>
@@ -1265,12 +1349,14 @@ document.addEventListener('click',e=>{
       ${f('建仓份额 / 股数','shares','text',old?String(num(old.shares)):'1000','inputmode="decimal"')}
       ${f('建仓成本单价（元）','costPrice','text',old?String(num(old.costPrice)):'1','inputmode="decimal"')}
       ${f('最新净值 / 现价（元）','price','text',old?String(num(old.price)):'1','inputmode="decimal"')}
+      ${f('昨收 / 昨日净值（可选）','prevPrice','text',old&&old.prevPrice?String(num(old.prevPrice)):'','inputmode="decimal"')}
       ${dayField('净值日期','priceDate',old&&old.priceDate?old.priceDate:TODAY)}
       ${f('备注（可选）','note','text',old?old.note:'')}
     </div><div class="hint">建仓份额与成本单价是你的初始持仓；之后的买入/卖出请到持仓卡片上点「+ 买入」「− 卖出」记录，当前份额由流水自动算出。净值可联网自动刷新，账目数据不会上传。</div>`,v=>{
       if(dec(v.shares)<=0){toast('份额需大于 0');return false;}
-      const item={id:old?old.id:uid(),type:v.type==='stock'?'stock':'fund',name:v.name||'未命名',code:v.code||'',
+      const item={id:old?old.id:uid(),type:v.type==='stock'?'stock':'fund',fundKind:v.fundKind==='bond'?'bond':'equity',name:v.name||'未命名',code:v.code||'',
         shares:dec(v.shares),costPrice:dec(v.costPrice),price:dec(v.price),
+        prevPrice:dec(v.prevPrice)||(old?dec(old.prevPrice):0),
         priceDate:v.priceDate||TODAY,note:v.note||'',trades:old&&Array.isArray(old.trades)?old.trades:[]};
       data.investments=data.investments||[];
       if(old) data.investments[data.investments.indexOf(old)]=item;
@@ -1283,9 +1369,11 @@ document.addEventListener('click',e=>{
     if(!inv)return;
     openModal('更新净值 · '+(inv.name||inv.code),`<div class="form-grid">
       ${f('最新净值 / 现价（元）','price','text',String(num(inv.price)),'inputmode="decimal"')}
+      ${f('昨收 / 昨日净值（可选，算当日盈亏用）','prevPrice','text',inv.prevPrice?String(num(inv.prevPrice)):'','inputmode="decimal"')}
       ${dayField('净值日期','priceDate',inv.priceDate||TODAY)}
-    </div><div class="hint">填入你查到的最新净值或股价。成本与份额不变，盈亏会按新价格重算。</div>`,v=>{
+    </div><div class="hint">填入你查到的最新净值或股价。成本与份额不变，盈亏会按新价格重算。填了昨收/昨日净值才会显示当日盈亏（自动刷新会自动带出）。</div>`,v=>{
       inv.price=dec(v.price);inv.priceDate=v.priceDate||TODAY;
+      if(dec(v.prevPrice)>0) inv.prevPrice=dec(v.prevPrice);
       markMine();save();render();toast('净值已更新');
     });return;
   }
