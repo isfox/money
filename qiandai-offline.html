@@ -682,12 +682,14 @@ function invOne(inv){
   const float=value-cost;
   const total=float+r.realized;
   const rate=cost>0?float/cost:0;
-  // 当日盈亏：份额 ×(现价 − 昨收/昨日净值)；无昨收基准时为 0
+  // 日盈亏：份额 ×(最新价 − 上一日价)。股票对应当日盘中/最近交易日；基金对应其净值日期那一天
   const dayProfit=prev>0?r.shares*(price-prev):0;
   const dayRate=prev>0?(price-prev)/prev:0;
+  // 只有净值日期=今天的基金才算「当日盈亏」；滞后的基金涨跌不算进当日汇总，仅作参考展示
+  const countsToday=inv.type!=='fund'||String(inv.priceDate||'')===TODAY;
   // 回本涨幅：现价涨多少才能回到成本价（浮亏时为正）
   const breakeven=price>0?(r.costPrice-price)/price:0;
-  return {shares:r.shares,costPrice:r.costPrice,realized:r.realized,price,prev,cost,value,float,profit:total,rate,dayProfit,dayRate,breakeven,trades:r.trades};
+  return {shares:r.shares,costPrice:r.costPrice,realized:r.realized,price,prev,cost,value,float,profit:total,rate,dayProfit,dayRate,countsToday,breakeven,trades:r.trades};
 }
 function invStats(){
   const items=(data.investments||[]).map(inv=>Object.assign({},inv,invOne(inv)));
@@ -696,17 +698,21 @@ function invStats(){
   const totalFloat=sum(items,'float'),totalRealized=sum(items,'realized');
   const totalProfit=totalFloat+totalRealized;
   const totalRate=totalCost>0?totalFloat/totalCost:0;
-  const totalDay=sum(items,'dayProfit');
-  const prevValue=sum(items.map(x=>({v:x.prev*x.shares})),'v');
+  // 当日盈亏只累计「当日有效」的持仓：基金净值日期=今天 或 股票；滞后基金不计入
+  const todayItems=items.filter(x=>x.countsToday);
+  const totalDay=sum(todayItems,'dayProfit');
+  const prevValue=sum(todayItems.map(x=>({v:x.prev*x.shares})),'v');
   const totalDayRate=prevValue>0?totalDay/prevValue:0;
+  const staleCount=items.length-todayItems.length;
   const group=(type,kind)=>{
     const arr=items.filter(x=>x.type===type&&(kind===undefined||(x.fundKind||'equity')===kind));
     const cost=sum(arr,'cost'),value=sum(arr,'value');
-    const fl=sum(arr,'float'),rz=sum(arr,'realized'),day=sum(arr,'dayProfit');
-    const pv=arr.reduce((s,x)=>s+x.prev*x.shares,0);
-    return {count:arr.length,cost,value,float:fl,realized:rz,profit:fl+rz,rate:cost>0?fl/cost:0,day,dayRate:pv>0?day/pv:0};
+    const fl=sum(arr,'float'),rz=sum(arr,'realized');
+    const valid=arr.filter(x=>x.countsToday),day=sum(valid,'dayProfit');
+    const pv=valid.reduce((s,x)=>s+num(x.prev)*num(x.shares),0);
+    return {count:arr.length,cost,value,float:fl,realized:rz,profit:fl+rz,rate:cost>0?fl/cost:0,day,dayRate:pv>0?day/pv:0,stale:arr.length-valid.length};
   };
-  return {items,totalCost,totalValue,totalFloat,totalRealized,totalProfit,totalRate,totalDay,totalDayRate,fund:group('fund'),equityFund:group('fund','equity'),bondFund:group('fund','bond'),stock:group('stock')};
+  return {items,totalCost,totalValue,totalFloat,totalRealized,totalProfit,totalRate,totalDay,totalDayRate,staleCount,fund:group('fund'),equityFund:group('fund','equity'),bondFund:group('fund','bond'),stock:group('stock')};
 }
 // 涨红跌绿（中国习惯）
 const plColor=v=>num(v)>0?'var(--red)':(num(v)<0?'var(--green)':'var(--muted)');
@@ -921,6 +927,18 @@ function invTypeTag(x){
   if(x.type==='stock') return `<span class="tag">股票</span>`;
   return (x.fundKind||'equity')==='bond'?`<span class="tag o">债券基金</span>`:`<span class="tag g">权益基金</span>`;
 }
+// 日盈亏口径：股票是当日盘中价 → "当日"；基金净值当晚才公布，白天看到的是上一交易日净值 → 标出实际净值日，避免误当今天
+function dayPnLLabel(x){
+  if(x.type!=='fund') return '当日';
+  const d=String(x.priceDate||'');
+  if(!d) return '最新净值日';
+  if(d===TODAY) return '当日净值';
+  return d.slice(5)+' 净值日';
+}
+// 基金净值日期是否滞后于今天（用于提示"显示的是上一交易日"）
+function isStaleFund(x){
+  return x.type==='fund' && !!x.priceDate && String(x.priceDate)!==TODAY;
+}
 function invCard(x){
   return `<div style="padding:12px 0;border-bottom:1px solid var(--line)">
       <div class="row" style="border:0;padding:0">
@@ -928,12 +946,12 @@ function invCard(x){
         <div class="r"><div class="rv">¥${fmt(x.value)}</div><div class="rd" style="color:${plColor(x.float)}">浮盈 ${signedFmt(x.float)} · ${signedPct(x.rate)}</div></div>
       </div>
       <div style="display:flex;gap:12px;margin-top:5px;flex-wrap:wrap;font-size:11px">
-        ${x.prev>0?`<span style="color:${plColor(x.dayProfit)}">当日 ${signedFmt(x.dayProfit)} · ${signedPct(x.dayRate)}</span>`:`<span style="color:var(--faint)">当日 —（刷新后显示）</span>`}
+        ${isStaleFund(x)?`<span style="color:var(--faint)">今日净值未出 · 未计入当日盈亏</span>`:(x.prev>0?`<span style="color:${plColor(x.dayProfit)}">${dayPnLLabel(x)} ${signedFmt(x.dayProfit)} · ${signedPct(x.dayRate)}</span>`:`<span style="color:var(--faint)">${dayPnLLabel(x)} —（刷新后显示）</span>`)}
         ${x.float<0&&x.breakeven>0?`<span style="color:var(--faint)">回本还需 +${(x.breakeven*100).toFixed(2)}%</span>`:''}
         ${x.realized?`<span style="color:${plColor(x.realized)}">已实现 ${signedFmt(x.realized)}</span>`:''}
       </div>
       <div class="op-zone">
-        <div class="op-meta">现价 ¥${fmtUnit(x.price)}${x.priceDate?' · 截至 '+esc(x.priceDate):''}${x.note?' · '+esc(x.note):''}</div>
+        <div class="op-meta">${x.type==='fund'?'单位净值':'现价'} ¥${fmtUnit(x.price)}${x.priceDate?' · 截至 '+esc(x.priceDate):''}${x.note?' · '+esc(x.note):''}</div>
         <div class="op-row">
           <button class="op-btn pri" data-action="buy-inv" data-id="${x.id}">+ 买入</button>
           <button class="op-btn pri" data-action="sell-inv" data-id="${x.id}">− 卖出</button>
@@ -962,14 +980,15 @@ function viewInvest(){
     </div>
   </div>
   <div class="stats">
-    <div class="stat"><div class="k">当日盈亏</div><div class="v small" style="color:${plColor(st.totalDay)}">${signedFmt(st.totalDay)} <span style="font-size:11px">${signedPct(st.totalDayRate)}</span></div></div>
+    <div class="stat"><div class="k">当日盈亏${st.staleCount?' *':''}</div><div class="v small" style="color:${plColor(st.totalDay)}">${signedFmt(st.totalDay)} <span style="font-size:11px">${signedPct(st.totalDayRate)}</span></div></div>
     <div class="stat"><div class="k">持仓浮盈</div><div class="v small" style="color:${plColor(st.totalFloat)}">${signedFmt(st.totalFloat)}</div></div>
     <div class="stat"><div class="k">已实现盈亏</div><div class="v small" style="color:${plColor(st.totalRealized)}">${signedFmt(st.totalRealized)}</div></div>
     <div class="stat"><div class="k">总收益率</div><div class="v small" style="color:${plColor(st.totalRate)}">${signedPct(st.totalRate)}</div></div>
   </div>
+  ${st.staleCount?`<div class="note" style="margin:6px 2px 0">* 有 ${st.staleCount} 只基金今日净值尚未公布，其涨跌未计入当日盈亏（净值更新后刷新即计入）。</div>`:''}
   <div class="card tight" style="margin-top:12px">
-    <div class="row"><div class="l"><div class="t">权益类基金 ${equityFund.count} 只</div><div class="d">市值 ¥${fmt0(equityFund.value)} · 当日 <span style="color:${plColor(equityFund.day)}">${signedFmt(equityFund.day)}</span> · 浮盈 ${signedFmt(equityFund.float)}${equityFund.realized?' · 已实现 '+signedFmt(equityFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(equityFund.rate)}">${signedPct(equityFund.rate)}</div></div></div>
-    <div class="row"><div class="l"><div class="t">债券类基金 ${bondFund.count} 只</div><div class="d">市值 ¥${fmt0(bondFund.value)} · 当日 <span style="color:${plColor(bondFund.day)}">${signedFmt(bondFund.day)}</span> · 浮盈 ${signedFmt(bondFund.float)}${bondFund.realized?' · 已实现 '+signedFmt(bondFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(bondFund.rate)}">${signedPct(bondFund.rate)}</div></div></div>
+    <div class="row"><div class="l"><div class="t">权益类基金 ${equityFund.count} 只</div><div class="d">市值 ¥${fmt0(equityFund.value)} · 当日 <span style="color:${plColor(equityFund.day)}">${signedFmt(equityFund.day)}</span>${equityFund.stale?'（'+equityFund.stale+' 只净值未出未计入）':''} · 浮盈 ${signedFmt(equityFund.float)}${equityFund.realized?' · 已实现 '+signedFmt(equityFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(equityFund.rate)}">${signedPct(equityFund.rate)}</div></div></div>
+    <div class="row"><div class="l"><div class="t">债券类基金 ${bondFund.count} 只</div><div class="d">市值 ¥${fmt0(bondFund.value)} · 当日 <span style="color:${plColor(bondFund.day)}">${signedFmt(bondFund.day)}</span>${bondFund.stale?'（'+bondFund.stale+' 只净值未出未计入）':''} · 浮盈 ${signedFmt(bondFund.float)}${bondFund.realized?' · 已实现 '+signedFmt(bondFund.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(bondFund.rate)}">${signedPct(bondFund.rate)}</div></div></div>
     <div class="row"><div class="l"><div class="t">股票 ${stock.count} 只</div><div class="d">市值 ¥${fmt0(stock.value)} · 当日 <span style="color:${plColor(stock.day)}">${signedFmt(stock.day)}</span> · 浮盈 ${signedFmt(stock.float)}${stock.realized?' · 已实现 '+signedFmt(stock.realized):''}</div></div><div class="r"><div class="rv" style="color:${plColor(stock.rate)}">${signedPct(stock.rate)}</div></div></div>
   </div>
   <div class="section-title"><span>持仓管理</span><span><span class="link" data-action="refresh-all-inv">↻ 全部刷新</span></span></div>
@@ -985,7 +1004,7 @@ function viewInvest(){
   <div class="card tight">
     ${(()=>{const arr=st.items.filter(x=>x.type==='stock');return arr.length?arr.map(invCard).join(''):`<div class="note">还没有股票持仓，点右上角添加。</div>`;})()}
   </div>
-  <div class="note" style="margin-top:14px">「↻ 刷新」从公开行情接口（腾讯）读取最新价，静态页直连、无需后端；失败时可用「手动填」。股票为盘中实时价，基金（权益类 / 债券类）为已公布单位净值（通常当天晚上更新，QDII 更晚）。基金按类别拆成权益类与债券类两个分组，行情接口与计算方式相同。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</div>`;
+  <div class="note" style="margin-top:14px">「↻ 刷新」从公开行情接口（腾讯）读取最新价，静态页直连、无需后端；失败时可用「手动填」。股票为盘中实时价，「当日盈亏」是今天相对昨收的盘中盈亏；基金为已公布单位净值，通常当天晚上才更新（QDII 更晚）。**当日盈亏只统计净值日期为今天的基金和股票**：基金今日净值未出时，其涨跌不计入当日盈亏，卡片与汇总都会标注「未计入」，晚间净值更新后再点刷新就会自动计入。基金按类别拆成权益类与债券类两个分组，行情接口与计算方式相同。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</div>`;
 }
 
 /* ============================ 弹窗 ============================ */
