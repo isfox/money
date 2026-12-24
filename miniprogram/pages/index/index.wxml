@@ -86,7 +86,7 @@
       <view class="hero-desc">{{overview.netFormula}}</view>
       <view class="hero-split">
         <view class="split-item">
-          <view class="k"><text class="split-dot asset"></text>总资产（存款 + 投资）</view>
+          <view class="k"><text class="split-dot asset"></text>总资产（存款 + 投资 + 家底）</view>
           <view class="v">¥{{overview.totalAssets}}</view>
         </view>
         <view class="split-item">
@@ -128,6 +128,28 @@
         <text class="foot-val">−¥{{overview.monthlyPremiumText}}</text>
       </view>
     </view>
+
+    <block wx:if="{{overview.analysis.has}}">
+      <view class="sec-head">
+        <view class="sec-title-wrap">
+          <text class="sec-title">资产分析</text>
+          <text class="sec-sub ana-sum {{overview.analysis.summaryStatus}}">{{overview.analysis.summaryText}}</text>
+        </view>
+      </view>
+      <view class="card list-card">
+        <view class="ana-row" wx:for="{{overview.analysis.rows}}" wx:key="key">
+          <view class="ana-main">
+            <view class="ana-title-line">
+              <text class="ana-title">{{item.title}}</text>
+              <text class="ana-tag {{item.status}}">{{item.statusText}}</text>
+            </view>
+            <view class="ana-hint">{{item.hint}}</view>
+          </view>
+          <view class="ana-value">{{item.value}}</view>
+        </view>
+        <view class="ana-foot">{{overview.analysis.footnote}}</view>
+      </view>
+    </block>
 
     <block wx:if="{{overview.hasReminders}}">
       <view class="sec-head">

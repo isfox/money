@@ -1193,6 +1193,48 @@ view, text, input, picker, scroll-view, image {
 .member-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; color: var(--ink); margin-left: 2px; word-break: break-all; }
 .member-row .mini-op { margin-left: 4px; }
 
+/* ---------- 资产分析 ---------- */
+.ana-sum.good { color: #2E7D5B; }
+.ana-sum.warn { color: #8A5B16; }
+.ana-sum.danger { color: var(--danger); }
+.ana-sum.info { color: #2B4370; }
+.ana-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px dashed var(--line-soft);
+}
+.ana-main { flex: 1; min-width: 0; }
+.ana-title-line { display: flex; align-items: center; flex-wrap: wrap; }
+.ana-title { font-size: 13.5px; font-weight: 650; color: var(--ink); line-height: 1.4; }
+.ana-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #E9EEF7;
+  color: #2B4370;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.ana-tag.good { background: #E5F1EA; color: #2E7D5B; }
+.ana-tag.warn { background: #FBF3E2; color: #8A5B16; }
+.ana-tag.danger { background: #FBECE7; color: var(--danger); }
+.ana-tag.info { background: #E9EEF7; color: #2B4370; }
+.ana-value {
+  flex-shrink: 0;
+  margin-left: 10px;
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.ana-hint { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.55; word-break: break-all; }
+.ana-foot { padding: 10px 0 9px; font-size: 10.5px; color: var(--faint); line-height: 1.55; }
+
 /* ---------- 底部标签栏（浮起胶囊） ---------- */
 .tabbar {
   position: fixed;

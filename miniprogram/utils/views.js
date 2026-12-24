@@ -191,6 +191,7 @@ function buildOverview(data) {
   const reminderRows = reminders.slice(0, 5);
 
   return {
+    analysis: buildAnalysis(data),
     net: fmt(net),
     netSign: net < 0 ? '−' : '',
     netAbs: fmt(Math.abs(net)),
@@ -472,6 +473,187 @@ function buildInvest(data) {
   };
 }
 
+/* ---------------- 资产分析（基于已录入数据的粗略体检） ---------------- */
+function buildAnalysis(data) {
+  const ms = E.mortgageStats(data.mortgages);
+  const c = E.cardStats(data.cards);
+  const iv = E.invStats(data.investments);
+  const ext = E.extraStats(data);
+  const hasAny = (data.cards || []).length || (data.mortgages || []).length ||
+    (data.investments || []).length || ext.assets.length || ext.liabilities.length || ext.policies.length;
+  if (!hasAny) {
+    return { has: false, rows: [], summaryText: '', summaryStatus: 'info', footnote: '' };
+  }
+  const assets = c.total + iv.totalValue + ext.totalAssets + ext.policyCash;
+  const mortgageDebt = ms.remainPrincipal;
+  const otherDebt = ext.totalLiabilities;
+  const totalDebt = mortgageDebt + otherDebt;
+  const monthlyPremium = ext.annualPremium / 12;
+  const planNet = num(c.avgMonthlyPlanNet);
+  const monthlyNet = c.monthly + planNet - ms.nextPay - monthlyPremium;
+  const rows = [];
+
+  // 1. 月度净现金流（与总览口径一致）
+  const planTxt = Math.abs(planNet) < 0.005 ? '¥0' : (planNet < 0 ? '−' : '+') + '¥' + fmt(Math.abs(planNet));
+  const flowBits = [`存款月息 ¥${fmt0(c.monthly)}`, `计划存取月均 ${planTxt}`, `下期月供 ¥${fmt0(ms.nextPay)}`];
+  if (monthlyPremium > 0.005) flowBits.push(`保费月均 ¥${fmt0(monthlyPremium)}`);
+  rows.push({
+    key: 'cashflow',
+    title: '月度账面现金流',
+    value: (monthlyNet < 0 ? '−' : (monthlyNet > 0 ? '+' : '')) + '¥' + fmt(Math.abs(monthlyNet)),
+    status: monthlyNet > 0.005 ? 'good' : 'info',
+    statusText: monthlyNet > 0.005 ? '账面盈余' : (monthlyNet < -0.005 ? '需收入补足' : '账面持平'),
+    hint: '未计工资等收入；' + flowBits.join(' · '),
+  });
+
+  // 2. 资产负债率 = 总负债 ÷ 总资产
+  if (totalDebt <= 0.005) {
+    rows.push({
+      key: 'debt-ratio',
+      title: '资产负债率',
+      value: '0%',
+      status: 'good',
+      statusText: '无负债',
+      hint: '当前没有房贷或其他负债',
+    });
+  } else if (assets <= 0.005) {
+    rows.push({
+      key: 'debt-ratio',
+      title: '资产负债率',
+      value: '—',
+      status: 'danger',
+      statusText: '资不抵债',
+      hint: `总负债 ¥${fmt0(totalDebt)}，暂无资产记录`,
+    });
+  } else {
+    const r = totalDebt / assets * 100;
+    const st = r <= 30 ? ['good', '稳健'] : r <= 50 ? ['info', '适中'] : r <= 70 ? ['warn', '偏高'] : ['danger', '较高'];
+    rows.push({
+      key: 'debt-ratio',
+      title: '资产负债率',
+      value: r.toFixed(1) + '%',
+      status: st[0],
+      statusText: st[1],
+      hint: `总负债 ¥${fmt0(totalDebt)}（房贷 ¥${fmt0(mortgageDebt)} + 其他 ¥${fmt0(otherDebt)}）÷ 总资产 ¥${fmt0(assets)}`,
+    });
+  }
+
+  // 3. 应急金可支撑月数 =（存款 + 银行理财）÷（下期月供 + 保费月均）
+  const bankWealth = ext.assets.filter(a => a.category === '银行理财').reduce((s, a) => s + num(a.value), 0);
+  const liquid = c.total + bankWealth;
+  const fixedOut = ms.nextPay + monthlyPremium;
+  if (fixedOut <= 0.005) {
+    rows.push({
+      key: 'emergency',
+      title: '应急金可支撑',
+      value: '—',
+      status: 'info',
+      statusText: '无固定支出',
+      hint: '暂无月供与保费支出，无需计算应急金覆盖',
+    });
+  } else {
+    const months = liquid / fixedOut;
+    const st = months >= 6 ? ['good', '充足'] : months >= 3 ? ['warn', '一般'] : ['danger', '偏紧'];
+    rows.push({
+      key: 'emergency',
+      title: '应急金可支撑',
+      value: (months >= 99 ? '99+' : months.toFixed(1)) + ' 个月',
+      status: st[0],
+      statusText: st[1],
+      hint: `可用资金 ¥${fmt0(liquid)}（存款 + 银行理财）÷ 每月固定支出 ¥${fmt0(fixedOut)}（月供 + 保费月均）`,
+    });
+  }
+
+  // 4. 房贷保障覆盖 = 寿险/重疾险/意外险保额合计 ÷ 房贷剩余本金
+  const COVER_CATS = { '寿险': 1, '重疾险': 1, '意外险': 1 };
+  const coverSum = ext.policies
+    .filter(p => COVER_CATS[p.category])
+    .reduce((s, p) => s + num(p.coverage), 0);
+  if (mortgageDebt > 0.005) {
+    if (coverSum <= 0.005) {
+      rows.push({
+        key: 'coverage',
+        title: '房贷保障覆盖',
+        value: '0%',
+        status: 'info',
+        statusText: ext.policies.length ? '未见保障保额' : '未录保单',
+        hint: `房贷剩余本金 ¥${fmt0(mortgageDebt)}；仅统计寿险 / 重疾险 / 意外险保额，可在「家底」录入保单`,
+      });
+    } else {
+      const ratio = coverSum / mortgageDebt * 100;
+      const st = ratio >= 100 ? ['good', '已覆盖'] : ratio >= 50 ? ['warn', '部分覆盖'] : ['danger', '缺口较大'];
+      rows.push({
+        key: 'coverage',
+        title: '房贷保障覆盖',
+        value: Math.round(ratio) + '%',
+        status: st[0],
+        statusText: st[1],
+        hint: `寿险 / 重疾 / 意外保额 ¥${fmt0(coverSum)} ÷ 房贷剩余本金 ¥${fmt0(mortgageDebt)}`,
+      });
+    }
+  }
+
+  // 5. 房产集中度 = 家底「房产市值」÷ 总资产
+  const realEstate = ext.assets.filter(a => a.category === '房产市值').reduce((s, a) => s + num(a.value), 0);
+  if (realEstate > 0.005 && assets > 0.005) {
+    const r = realEstate / assets * 100;
+    const st = r >= 70 ? ['warn', '高度集中'] : r >= 50 ? ['info', '偏高'] : ['good', '适中'];
+    rows.push({
+      key: 'concentration',
+      title: '房产集中度',
+      value: r.toFixed(1) + '%',
+      status: st[0],
+      statusText: st[1],
+      hint: `房产市值 ¥${fmt0(realEstate)} ÷ 总资产 ¥${fmt0(assets)}`,
+    });
+  }
+
+  // 6. 高息负债占比 = 信用卡 / 消费贷 ÷ 总负债（仅在有其他负债时展示）
+  if (ext.liabilities.length && totalDebt > 0.005) {
+    const HIGH_CATS = { '信用卡': 1, '消费贷': 1 };
+    const highDebt = ext.liabilities
+      .filter(l => HIGH_CATS[l.category])
+      .reduce((s, l) => s + num(l.balance), 0);
+    if (highDebt <= 0.005) {
+      rows.push({
+        key: 'high-debt',
+        title: '高息负债占比',
+        value: '0%',
+        status: 'good',
+        statusText: '无高息负债',
+        hint: '其他负债中未记录信用卡或消费贷',
+      });
+    } else {
+      const r = highDebt / totalDebt * 100;
+      const st = r <= 5 ? ['good', '较低'] : r <= 15 ? ['warn', '偏高'] : ['danger', '较高'];
+      rows.push({
+        key: 'high-debt',
+        title: '高息负债占比',
+        value: r.toFixed(1) + '%',
+        status: st[0],
+        statusText: st[1],
+        hint: `信用卡 / 消费贷 ¥${fmt0(highDebt)} ÷ 总负债 ¥${fmt0(totalDebt)}`,
+      });
+    }
+  }
+
+  const dangerCount = rows.filter(r => r.status === 'danger').length;
+  const warnCount = rows.filter(r => r.status === 'warn').length;
+  const summaryStatus = dangerCount > 0 ? 'danger' : (warnCount > 0 ? 'warn' : 'good');
+  const summaryText = dangerCount > 0
+    ? `${dangerCount} 项需留意`
+    : (warnCount > 0 ? `${warnCount} 项可留意` : '整体稳健');
+  return {
+    has: rows.length > 0,
+    rows,
+    dangerCount,
+    warnCount,
+    summaryStatus,
+    summaryText,
+    footnote: '按已录入数据粗算，未计入工资等收入与日常支出；阈值仅为常见经验参考，不构成财务建议。',
+  };
+}
+
 function buildExtra(data) {
   const ext = E.extraStats(data);
   const lookup = ownerLookup(data.members);
@@ -551,6 +733,6 @@ function buildExtra(data) {
 }
 
 module.exports = {
-  buildBanners, buildOverview, buildMortgage, buildCards, buildInvest, buildExtra,
+  buildBanners, buildOverview, buildMortgage, buildCards, buildInvest, buildExtra, buildAnalysis,
   invCardVM, dayPnLLabel, isStaleFund,
 };
