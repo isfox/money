@@ -267,6 +267,9 @@ view, text, input, picker, scroll-view, image {
   font-size: 10.5px;
   color: rgba(248, 244, 234, .62);
   line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hero .split-item .v {
   font-size: 15px;
@@ -352,7 +355,7 @@ view, text, input, picker, scroll-view, image {
   font-size: 11px;
   color: var(--muted);
 }
-.foot-val { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.foot-val { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; white-space: nowrap; margin-left: 8px; }
 
 /* ---------- 区块标题 ---------- */
 .sec-head {
@@ -1207,7 +1210,7 @@ view, text, input, picker, scroll-view, image {
 }
 .ana-main { flex: 1; min-width: 0; }
 .ana-title-line { display: flex; align-items: center; flex-wrap: wrap; }
-.ana-title { font-size: 13.5px; font-weight: 650; color: var(--ink); line-height: 1.4; }
+.ana-title { font-size: 13.5px; font-weight: 650; color: var(--ink); line-height: 20px; }
 .ana-tag {
   margin-left: 6px;
   font-size: 10px;
@@ -1230,7 +1233,7 @@ view, text, input, picker, scroll-view, image {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  line-height: 1.4;
+  line-height: 20px;
 }
 .ana-hint { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.55; word-break: break-all; }
 .ana-foot { padding: 10px 0 9px; font-size: 10.5px; color: var(--faint); line-height: 1.55; }

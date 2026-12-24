@@ -1006,7 +1006,7 @@ Page({
           inputField('name', '负债名称', old ? old.name : '', { placeholder: '如：招行信用卡、车贷' }),
           selectField('category', '负债类型', old ? (old.category || '其他') : '信用卡', LIABILITY_CATEGORY_OPTIONS, { full: true }),
           inputField('balance', '当前未还余额（元）', old ? String(num(old.balance)) : '', { numeric: true }),
-          inputField('repayDay', '每月还款日（1-28，可选）', old && old.repayDay ? String(old.repayDay) : '', { integer: true, placeholder: '如 8，留空则不提醒' }),
+          inputField('repayDay', '每月还款日（1-28）', old && old.repayDay ? String(old.repayDay) : '', { integer: true, placeholder: '如 8，留空则不提醒' }),
           this.ownerSelectField(old ? (old.ownerId || '') : '', '归属成员'),
           inputField('note', '备注（可选）', old ? (old.note || '') : ''),
         ],
@@ -1122,7 +1122,7 @@ Page({
             { value: 'equal', label: '等额本金' },
           ], { full: true }),
           this.ownerSelectField('', '归属成员'),
-          inputField('payDay', '每月还款日（1-28，可选）', '', { integer: true, placeholder: '如 15，留空则不提醒' }),
+          inputField('payDay', '每月还款日（1-28）', '', { integer: true, placeholder: '如 15，留空则不提醒' }),
         ],
       }, v => {
         if (dec(v.principal) <= 0 || num(v.termYears) <= 0) { this.toast('金额和年限需大于 0'); return false; }

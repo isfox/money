@@ -499,7 +499,7 @@ function buildAnalysis(data) {
   if (monthlyPremium > 0.005) flowBits.push(`保费月均 ¥${fmt0(monthlyPremium)}`);
   rows.push({
     key: 'cashflow',
-    title: '月度账面现金流',
+    title: '月度现金流',
     value: (monthlyNet < 0 ? '−' : (monthlyNet > 0 ? '+' : '')) + '¥' + fmt(Math.abs(monthlyNet)),
     status: monthlyNet > 0.005 ? 'good' : 'info',
     statusText: monthlyNet > 0.005 ? '账面盈余' : (monthlyNet < -0.005 ? '需收入补足' : '账面持平'),

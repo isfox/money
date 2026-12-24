@@ -86,11 +86,11 @@
       <view class="hero-desc">{{overview.netFormula}}</view>
       <view class="hero-split">
         <view class="split-item">
-          <view class="k"><text class="split-dot asset"></text>总资产（存款 + 投资 + 家底）</view>
+          <view class="k"><text class="split-dot asset"></text>总资产</view>
           <view class="v">¥{{overview.totalAssets}}</view>
         </view>
         <view class="split-item">
-          <view class="k"><text class="split-dot debt"></text>总负债（房贷 + 其他）</view>
+          <view class="k"><text class="split-dot debt"></text>总负债</view>
           <view class="v">¥{{overview.totalDebt}}</view>
         </view>
       </view>
@@ -116,7 +116,7 @@
         </view>
       </view>
       <view class="stat-strip-foot">
-        <text>月度净现金流（月息 + 计划存取月均 − 月供）</text>
+        <text>月度净现金流（账面）</text>
         <text class="foot-val" style="color:{{overview.monthlyNetColor}}">{{overview.monthlyNetText}}</text>
       </view>
       <view class="stat-strip-foot" wx:if="{{overview.hasPlanFlow}}">
@@ -124,7 +124,7 @@
         <text class="foot-val">{{overview.monthlyPlanNetText}}</text>
       </view>
       <view class="stat-strip-foot" wx:if="{{overview.hasPremium}}">
-        <text>保费月均（年缴保费 ÷ 12，已计入现金流）</text>
+        <text>保费月均（年缴保费 ÷ 12）</text>
         <text class="foot-val">−¥{{overview.monthlyPremiumText}}</text>
       </view>
     </view>
@@ -418,7 +418,7 @@
             </picker>
           </view>
           <view class="field">
-            <view class="field-label">每月还款日（1-28，可选）</view>
+            <view class="field-label">每月还款日（1-28）</view>
             <input class="input" type="number" value="{{mortgage.settings.payDay}}" data-key="payDay" bindinput="onSettingsInput" placeholder="如 15，留空不提醒" />
           </view>
         </view>
@@ -636,7 +636,7 @@
       <view class="hero-desc">其他资产 + 保单现金价值 · 减其他负债后净额 {{extra.netExtraText}}</view>
       <view class="hero-split">
         <view class="split-item">
-          <view class="k"><text class="split-dot asset"></text>其他资产 + 保单现金</view>
+          <view class="k"><text class="split-dot asset"></text>资产项合计</view>
           <view class="v">¥{{extra.assetSumText}}</view>
         </view>
         <view class="split-item">
@@ -724,14 +724,14 @@
             <view class="xrow-sub">{{item.desc}}</view>
             <view class="xrow-sub">{{item.metaText}}</view>
             <view class="xrow-sub" wx:if="{{item.note}}">备注：{{item.note}}</view>
-            <view class="xrow-ops">
-              <view class="mini-op" catchtap="onAction" data-action="edit-policy" data-id="{{item.id}}">改</view>
-              <view class="mini-op danger" catchtap="onAction" data-action="del-policy" data-id="{{item.id}}">删</view>
-            </view>
           </view>
           <view class="xrow-right">
             <view class="money gold">¥{{item.cashValueText}}</view>
             <view class="xrow-right-sub">现金价值</view>
+            <view class="xrow-ops">
+              <view class="mini-op" catchtap="onAction" data-action="edit-policy" data-id="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-policy" data-id="{{item.id}}">删</view>
+            </view>
           </view>
         </view>
       </block>
