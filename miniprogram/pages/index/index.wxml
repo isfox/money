@@ -461,7 +461,10 @@
 
     <view class="sec-head">
       <view class="sec-title-wrap"><text class="sec-title">我的银行卡</text><text class="sec-sub">{{cards.cardCount}} 张</text></view>
-      <view class="sec-link" bindtap="onAction" data-action="add-card">＋ 添加</view>
+      <view class="sec-links">
+        <view class="sec-link" bindtap="onAction" data-action="batch-kind" data-batchkind="balances">批量更新余额</view>
+        <view class="sec-link" bindtap="onAction" data-action="add-card">＋ 添加</view>
+      </view>
     </view>
     <view class="card list-card">
       <block wx:if="{{cards.cards.length}}">
@@ -576,7 +579,10 @@
 
     <view class="toolbar">
       <text class="toolbar-title">持仓明细</text>
-      <view class="tool-btn" bindtap="onAction" data-action="refresh-all-inv">↻ 全部刷新</view>
+      <view class="toolbar-actions">
+        <view class="tool-btn" bindtap="onAction" data-action="batch-kind" data-batchkind="trades">批量导入交易</view>
+        <view class="tool-btn" bindtap="onAction" data-action="refresh-all-inv">↻ 全部刷新</view>
+      </view>
     </view>
 
     <view class="sec-head">
@@ -810,6 +816,7 @@
         <block wx:elif="{{modal.kind === 'settings'}}">
           <view class="settings-buttons">
             <view class="btn ghost full" bindtap="onAction" data-action="manage-members">家庭成员管理</view>
+            <view class="btn ghost full" bindtap="onAction" data-action="batch-import">批量导入（CSV / 表格）</view>
             <view class="btn ghost full" bindtap="onAction" data-action="export-json">导出备份（JSON）</view>
             <view class="btn ghost full" bindtap="onAction" data-action="export-encrypted">导出加密备份（密码保护）</view>
             <view class="btn ghost full" bindtap="onAction" data-action="import-json">导入备份（聊天文件）</view>
@@ -865,7 +872,51 @@
           </view>
         </block>
 
-        <view class="hint" wx:if="{{modal.note}}">{{modal.note}}</view>
+        <block wx:elif="{{modal.kind === 'batch'}}">
+          <view class="batch-kinds">
+            <view class="batch-kind" bindtap="onAction" data-action="batch-kind" data-batchkind="trades">
+              <view class="batch-kind-title">投资买卖交易</view>
+              <view class="batch-kind-sub">批量记录基金 / 股票的买入、卖出</view>
+            </view>
+            <view class="batch-kind" bindtap="onAction" data-action="batch-kind" data-batchkind="flows">
+              <view class="batch-kind-title">银行卡资金变动</view>
+              <view class="batch-kind-sub">批量添加存入 / 取出（一次性或每月）</view>
+            </view>
+            <view class="batch-kind" bindtap="onAction" data-action="batch-kind" data-batchkind="balances">
+              <view class="batch-kind-title">校准银行卡当前余额</view>
+              <view class="batch-kind-sub">粘贴每张卡的真实余额，一次更新</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'batchForm'}}">
+          <view class="batch-back" bindtap="onAction" data-action="batch-import">← 返回选择类型</view>
+          <textarea class="batch-textarea" value="{{modal.text}}" placeholder="{{modal.placeholder}}" placeholder-class="batch-ph" maxlength="-1" bindinput="onBatchInput"></textarea>
+          <view class="batch-actions">
+            <view class="btn ghost flex1" bindtap="onAction" data-action="batch-copy-template">复制模板</view>
+            <view class="btn ghost flex1" bindtap="onAction" data-action="batch-file">选择聊天文件</view>
+          </view>
+          <view class="btn primary full" bindtap="onAction" data-action="batch-preview">预览解析结果</view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'batchPreview'}}">
+          <view class="batch-summary">{{modal.note}}</view>
+          <view class="batch-rows" wx:if="{{modal.rows.length}}">
+            <view class="batch-row {{item.cls}}" wx:for="{{modal.rows}}" wx:key="line">
+              <view class="batch-row-top">
+                <text class="batch-row-no">第 {{item.line}} 行</text>
+                <text class="batch-row-msg">{{item.msg}}</text>
+              </view>
+              <view class="batch-row-text">{{item.text}}</view>
+            </view>
+          </view>
+          <view class="batch-actions">
+            <view class="btn ghost flex1" bindtap="onAction" data-action="batch-edit">返回修改</view>
+            <view wx:if="{{modal.canApply}}" class="btn primary flex1" bindtap="onAction" data-action="batch-apply">确认导入</view>
+          </view>
+        </block>
+
+        <view class="hint" wx:if="{{modal.note && modal.kind !== 'batchPreview'}}">{{modal.note}}</view>
       </view>
 
       <view class="sheet-foot">

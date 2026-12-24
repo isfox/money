@@ -1115,6 +1115,61 @@ view, text, input, picker, scroll-view, image {
 .settings-actions { display: flex; margin-top: 14px; }
 .settings-actions .btn.danger { margin-left: 10px; }
 .settings-buttons .btn { margin-bottom: 10px; }
+.sec-links { display: flex; align-items: center; flex-shrink: 0; }
+.sec-links .sec-link { margin-left: 10px; margin-right: 0; padding-left: 4px; padding-right: 2px; }
+.toolbar-actions { display: flex; align-items: center; flex-shrink: 0; }
+.toolbar-actions .tool-btn { margin-left: 7px; }
+
+/* ---------- 批量导入 ---------- */
+.batch-kinds { display: flex; flex-direction: column; }
+.batch-kind {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-soft);
+  margin-bottom: 10px;
+}
+.batch-kind:active { opacity: .65; }
+.batch-kind-title { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.4; }
+.batch-kind-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.5; }
+.batch-back { font-size: 12.5px; font-weight: 650; color: var(--gold-deep); padding: 2px 0 12px; }
+.batch-textarea {
+  width: 100%;
+  height: 190px;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #FFFDF8;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.batch-ph { color: #B3AC9E; }
+.batch-actions { display: flex; margin: 10px 0; }
+.batch-actions .btn { margin-right: 10px; }
+.batch-actions .btn:last-child { margin-right: 0; }
+.batch-summary {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.65;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: var(--card-soft);
+  margin-bottom: 10px;
+}
+.batch-rows { max-height: 45vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.batch-row { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.batch-row:last-child { border-bottom: 0; }
+.batch-row-top { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; line-height: 1.5; }
+.batch-row-no { color: var(--faint); flex-shrink: 0; }
+.batch-row-msg { font-weight: 650; text-align: right; }
+.batch-row.ok .batch-row-msg { color: #2E7D5B; }
+.batch-row.dup .batch-row-msg { color: #94661C; }
+.batch-row.err .batch-row-msg { color: #C0432F; }
+.batch-row-text { font-size: 12.5px; color: var(--ink); margin-top: 3px; line-height: 1.55; word-break: break-all; }
+.batch-row.err .batch-row-text { color: var(--muted); }
 .snap-note {
   font-size: 11.5px;
   color: var(--muted);

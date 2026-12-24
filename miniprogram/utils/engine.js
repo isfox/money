@@ -381,7 +381,7 @@ function cardStats(cards) {
 
 function flowDesc(f) {
   const mode = f.mode === 'once' ? '一次性' : (num(f.everyN) === 1 ? '每月' : `每 ${num(f.everyN)} 个月`);
-  return `${f.type === 'out' ? '−' : '+'}¥${fmt0(f.amount)} · ${mode} · ${f.startYM}${f.endYM ? ' ~ ' + f.endYM : ' 起'}`;
+  return `${f.type === 'out' ? '−' : '+'}¥${fmt0(f.amount)} · ${mode} · ${f.startYM}${f.endYM ? ' ~ ' + f.endYM : ' 起'}${f.note ? ' · ' + f.note : ''}`;
 }
 
 /* ============================ 投资持仓 ============================ */

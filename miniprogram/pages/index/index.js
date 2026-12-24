@@ -4,6 +4,7 @@ const E = require('../../utils/engine.js');
 const Q = require('../../utils/quotes.js');
 const V = require('../../utils/views.js');
 const S = require('../../utils/secure.js');
+const B = require('../../utils/batch.js');
 
 const {
   CUR_YM, TODAY, uid, num, dec, normRate,
@@ -284,6 +285,11 @@ Page({
         maxDate: this.data.maxDate,
         hasSnapshot: !!config.hasSnapshot,
         snapshotText: config.snapshotText || '',
+        batchKind: config.batchKind || '',
+        text: config.text || '',
+        placeholder: config.placeholder || '',
+        rows: config.rows || [],
+        canApply: !!config.canApply,
       },
     });
   },
@@ -320,6 +326,10 @@ Page({
         if (this.data.modal && this.data.modal.kind === 'form') this.lookupInvQuote(false);
       }, 500);
     }
+  },
+
+  onBatchInput(e) {
+    this.setData({ 'modal.text': e.detail.value });
   },
 
   onPickerChange(e) {
@@ -407,6 +417,162 @@ Page({
         ? '成员用于给房贷、银行卡、投资与其他资产/负债/保单标记归属；删除成员不会删除其名下数据，只清空归属。在总览可按成员查看资产与负债汇总。'
         : '还没有家庭成员，点下方「＋ 添加成员」创建（如：爸爸、妈妈、孩子），再给各项资产标记归属。',
     });
+  },
+
+  /* ---------------- 批量导入（CSV / 表格） ---------------- */
+  batchInstructions(kind) {
+    if (kind === 'trades') {
+      return '每行一笔交易，从 Excel / WPS 直接复制粘贴（Tab 分隔）或 CSV 都行。必填列：类型（买入/卖出）、代码或名称、日期（如 2026-12-20）、份额、成交价；手续费、备注可选。已有持仓直接按代码/名称匹配；找不到的代码会自动新建持仓——请填「品种」列（基金/股票），基金还可用「基金类别」列选 权益类/债券类（默认权益类）。卖出不能新建持仓，重复记录会自动跳过。';
+    }
+    if (kind === 'flows') {
+      return '每行一笔资金变动。必填列：银行卡（账户名称或银行）、类型（存入/取出）、金额、月份（如 2026-12）；频率可填 一次性 / 每月 / 每3个月，留空按一次性。间隔月、结束月份、备注可选。同卡同金额同月份的重复记录会自动跳过。';
+    }
+    return '每行一张银行卡的最新真实余额。必填列：银行卡（账户名称或银行）、当前余额。导入后会把卡面余额校准为填入值：有历史记录时自动补一笔「余额校准」调整，不会删除原有流水；同名卡请填账户名称。';
+  },
+
+  openBatchLanding() {
+    this.batchPlan = null;
+    this.openModal({
+      kind: 'batch',
+      title: '批量导入（CSV / 表格）',
+      closeText: '关闭',
+      note: '用 CSV / 表格一次导入多条记录，支持从 Excel / WPS 直接复制粘贴，也支持选择聊天里的 .csv / .txt 文件。导入前会先预览校验，确认后才会写入，并自动保留本机快照。',
+    });
+  },
+
+  openBatchForm(kind, text) {
+    if (!B.TEMPLATES[kind]) return;
+    this.batchPlan = null;
+    this.openModal({
+      kind: 'batchForm',
+      title: B.KIND_TITLES[kind],
+      batchKind: kind,
+      text: text || '',
+      placeholder: B.TEMPLATES[kind],
+      closeText: '关闭',
+      note: this.batchInstructions(kind),
+    });
+  },
+
+  copyBatchTemplate() {
+    const modal = this.data.modal;
+    const kind = modal && modal.batchKind;
+    if (!kind || !B.TEMPLATES[kind]) return;
+    wx.setClipboardData({
+      data: B.TEMPLATES[kind],
+      success: () => this.toast('模板已复制，粘贴到表格里填好再贴回来'),
+      fail: () => this.toast('复制失败'),
+    });
+  },
+
+  chooseBatchFile() {
+    const modal = this.data.modal;
+    const kind = modal && modal.batchKind ? modal.batchKind : 'trades';
+    if (typeof wx.chooseMessageFile !== 'function') {
+      this.toast('当前微信版本不支持选择文件，请复制表格内容粘贴');
+      return;
+    }
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['csv', 'txt', 'tsv'],
+      success: res => {
+        const file = res.tempFiles && res.tempFiles[0];
+        if (!file) return;
+        let text = '';
+        try {
+          const fs = wx.getFileSystemManager();
+          try {
+            const buf = fs.readFileSync(file.path);
+            text = B.decodeBytes(buf);
+          } catch (e) {
+            text = fs.readFileSync(file.path, 'utf8');
+          }
+        } catch (e) {
+          this.toast('文件读取失败，请确认是 CSV / TXT');
+          return;
+        }
+        if (!text || !text.trim()) { this.toast('文件内容为空'); return; }
+        this.openBatchForm(kind, text);
+        this.previewBatch(kind, text);
+      },
+    });
+  },
+
+  previewBatch(kind, text) {
+    const plan = B.prepare(kind, text, this.ledger);
+    if (plan.fatal) {
+      this.batchPlan = null;
+      this.openModal({
+        kind: 'batchPreview',
+        title: '无法解析 · ' + (B.KIND_TITLES[kind] || '批量导入'),
+        batchKind: kind,
+        text,
+        rows: [],
+        canApply: false,
+        note: plan.fatal,
+        closeText: '关闭',
+      });
+      return;
+    }
+    this.batchPlan = plan;
+    const shown = plan.rows.slice(0, 200);
+    let note = `共 ${plan.rows.length} 行：可导入 ${plan.validCount}，重复跳过 ${plan.dupCount}，有问题 ${plan.errorCount}。`;
+    if (plan.errorCount) note += '有问题的行不会导入，可点「返回修改」修正后再试。';
+    if (plan.rows.length > shown.length) note += ` 仅显示前 ${shown.length} 行。`;
+    this.openModal({
+      kind: 'batchPreview',
+      title: '预览 · ' + B.KIND_TITLES[kind],
+      batchKind: kind,
+      text,
+      rows: shown,
+      canApply: plan.validCount > 0,
+      note,
+      closeText: '关闭',
+    });
+  },
+
+  openBatchPreview() {
+    const modal = this.data.modal;
+    if (!modal || modal.kind !== 'batchForm') return;
+    const kind = modal.batchKind;
+    const text = String(modal.text || '');
+    if (!text.trim()) { this.toast('请先粘贴表格内容或选择文件'); return; }
+    this.previewBatch(kind, text);
+  },
+
+  applyBatch() {
+    const plan = this.batchPlan;
+    if (!plan || !plan.validCount) { this.toast('没有可导入的记录'); return; }
+    const kind = plan.kind;
+    this.pushSnapshot('批量导入前');
+    let res;
+    try {
+      res = B.apply(kind, plan, this.ledger);
+    } catch (e) {
+      this.toast('导入失败：' + ((e && e.message) || '数据异常'));
+      return;
+    }
+    this.batchPlan = null;
+    this.markMine();
+    this.save();
+    this.closeModal();
+    this.ui.tab = kind === 'trades' ? 'invest' : 'cards';
+    this.render();
+    let msg;
+    if (kind === 'balances') {
+      msg = res.changed ? `已校准 ${res.changed} 张银行卡余额` : '余额无变化，未修改';
+    } else {
+      msg = `已导入 ${res.added} 条`;
+      if (res.created) msg += `，新建持仓 ${res.created} 只`;
+      if (plan.dupCount) msg += `，跳过重复 ${plan.dupCount} 条`;
+      if (plan.errorCount) msg += `，忽略问题行 ${plan.errorCount} 条`;
+    }
+    this.toast(msg);
+    if (kind === 'trades') {
+      if (res.created) this.refreshAllInv(true);
+      else this.autoRefreshInvest();
+    }
   },
 
   openMemberForm(member) {
@@ -630,7 +796,8 @@ Page({
       inv.price = q.price;
       if (q.date) inv.priceDate = q.date;
       if (q.prev > 0) inv.prevPrice = q.prev;
-      return { ok: true, price: q.price, date: q.date };
+      if (q.name && (!inv.name || inv.name === inv.code)) inv.name = q.name;
+      return { ok: true, price: q.price, date: q.date, name: q.name || '' };
     }).catch(err => ({ ok: false, msg: (err && err.message) || '获取失败' }));
   },
 
@@ -907,6 +1074,17 @@ Page({
       });
       return;
     }
+    if (a === 'batch-import') { this.openBatchLanding(); return; }
+    if (a === 'batch-kind') { this.openBatchForm(ds.batchkind); return; }
+    if (a === 'batch-file') { this.chooseBatchFile(); return; }
+    if (a === 'batch-copy-template') { this.copyBatchTemplate(); return; }
+    if (a === 'batch-preview') { this.openBatchPreview(); return; }
+    if (a === 'batch-edit') {
+      const m = this.data.modal;
+      if (m && m.batchKind) this.openBatchForm(m.batchKind, m.text || '');
+      return;
+    }
+    if (a === 'batch-apply') { this.applyBatch(); return; }
     if (a === 'export-json') { this.exportJson(); return; }
     if (a === 'export-encrypted') { this.exportEncrypted(); return; }
     if (a === 'remind-later') {
@@ -1338,6 +1516,7 @@ Page({
           everyN: v.mode === 'once' ? 1 : Math.max(1, Math.round(num(v.everyN))),
           startYM: v.startYM || CUR_YM,
           endYM: v.endYM || '',
+          note: old && old.note ? old.note : '',
         };
         card.flows = card.flows || [];
         if (old) card.flows[card.flows.indexOf(old)] = item;
