@@ -41,11 +41,41 @@ const TRADE_TYPE_OPTIONS = [
   { value: 'buy', label: '买入' },
   { value: 'sell', label: '卖出' },
 ];
+const ASSET_CATEGORY_OPTIONS = [
+  { value: '房产市值', label: '房产市值' },
+  { value: '公积金', label: '公积金' },
+  { value: '养老金', label: '养老金 / 年金账户' },
+  { value: '银行理财', label: '银行理财 / 存款' },
+  { value: '黄金', label: '黄金 / 贵金属' },
+  { value: '外币', label: '外币 / 海外资产' },
+  { value: '其他', label: '其他资产' },
+];
+const LIABILITY_CATEGORY_OPTIONS = [
+  { value: '信用卡', label: '信用卡' },
+  { value: '车贷', label: '车贷' },
+  { value: '消费贷', label: '消费贷' },
+  { value: '亲友借款', label: '亲友借款' },
+  { value: '其他', label: '其他负债' },
+];
+const POLICY_CATEGORY_OPTIONS = [
+  { value: '重疾险', label: '重疾险' },
+  { value: '医疗险', label: '医疗险' },
+  { value: '寿险', label: '寿险' },
+  { value: '意外险', label: '意外险' },
+  { value: '年金险', label: '年金险' },
+  { value: '财产险', label: '财产险' },
+  { value: '其他', label: '其他保险' },
+];
+const POLICY_FREQ_OPTIONS = [
+  { value: 'year', label: '年缴' },
+  { value: 'month', label: '月缴' },
+];
 const PAGE_HEADS = {
   overview: { title: '总览', sub: '家庭资产全景' },
   mortgage: { title: '房贷', sub: '多套贷款与还款计划' },
   cards: { title: '银行卡', sub: '账户余额与复利推演' },
   invest: { title: '投资', sub: '基金与股票持仓' },
+  extra: { title: '家底', sub: '其他资产、负债与保单' },
 };
 
 /* ---------------- 弹窗字段构造 ---------------- */
@@ -108,6 +138,7 @@ Page({
     mortgage: { has: false },
     cards: {},
     invest: {},
+    extra: {},
     modal: null,
     toast: { show: false, msg: '' },
   },
@@ -244,6 +275,7 @@ Page({
         fields,
         values,
         trades: config.trades || [],
+        members: config.members || [],
         invId: config.invId || '',
         note: config.note || '',
         showSave: kind === 'form',
@@ -338,6 +370,91 @@ Page({
     if (res !== false) this.closeModal();
   },
 
+  /* ---------------- 归属成员辅助 ---------------- */
+  ownerOptions() {
+    const options = [{ value: '', label: '共同 / 未指定' }];
+    (this.ledger.members || []).forEach(m => {
+      options.push({ value: m.id, label: m.name || '未命名成员' });
+    });
+    return options;
+  },
+
+  ownerSelectField(value, label) {
+    return selectField('ownerId', label || '归属成员', value || '', this.ownerOptions(), { full: true });
+  },
+
+  // 还款日：空 = 0（不提醒），有效 1-28，非法返回 -1
+  parsePayDay(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (!s) return 0;
+    if (!/^\d+$/.test(s)) return -1;
+    const n = Number(s);
+    return (n >= 1 && n <= 28) ? n : -1;
+  },
+
+  openMembersModal() {
+    const members = (this.ledger.members || []).map(m => ({
+      id: m.id,
+      name: m.name || '未命名成员',
+      initial: (m.name || '成').trim().slice(0, 1),
+    }));
+    this.openModal({
+      kind: 'members',
+      title: '家庭成员',
+      closeText: '关闭',
+      members,
+      note: members.length
+        ? '成员用于给房贷、银行卡、投资与其他资产/负债/保单标记归属；删除成员不会删除其名下数据，只清空归属。在总览可按成员查看资产与负债汇总。'
+        : '还没有家庭成员，点下方「＋ 添加成员」创建（如：爸爸、妈妈、孩子），再给各项资产标记归属。',
+    });
+  },
+
+  openMemberForm(member) {
+    const editing = !!member;
+    this.openModal({
+      title: editing ? '编辑成员' : '添加家庭成员',
+      fields: [inputField('name', '成员称呼', editing ? member.name : '', { placeholder: '如：爸爸、妈妈' })],
+    }, v => {
+      const name = String(v.name || '').trim();
+      if (!name) { this.toast('请输入成员称呼'); return false; }
+      this.ledger.members = this.ledger.members || [];
+      if (editing) {
+        const target = this.ledger.members.find(x => x.id === member.id);
+        if (!target) return false;
+        target.name = name;
+      } else {
+        this.ledger.members.push({ id: uid(), name });
+      }
+      this.markMine();
+      this.save();
+      this.render();
+      this.openMembersModal();
+      this.toast(editing ? '已修改成员' : '已添加成员');
+      return false;
+    });
+  },
+
+  deleteMember(member) {
+    const data = this.ledger;
+    this.confirmModal(`确定删除成员「${member.name}」？其名下资产不会删除，只清空归属为「共同 / 未指定」。删除前会自动留存本机快照。`, () => {
+      this.pushSnapshot('删除成员前');
+      data.members = (data.members || []).filter(x => x.id !== member.id);
+      const clear = list => (list || []).forEach(item => { if (item && item.ownerId === member.id) item.ownerId = ''; });
+      clear(data.mortgages);
+      clear(data.cards);
+      clear(data.investments);
+      clear(data.assets);
+      clear(data.liabilities);
+      clear(data.policies);
+      this.settingsDraft = null;
+      this.markMine();
+      this.save();
+      this.render();
+      this.openMembersModal();
+      this.toast('已删除成员');
+    });
+  },
+
   /* ---------------- 设置卡片 ---------------- */
   ensureSettingsDraft(m) {
     if (!this.settingsDraft || this.settingsDraft._mid !== m.id) {
@@ -349,6 +466,8 @@ Page({
         termYears: String(num(m.termYears)),
         startYM: m.startYM || CUR_YM,
         method: m.method === 'equal' ? 'equal' : 'annuity',
+        ownerId: m.ownerId || '',
+        payDay: m.payDay ? String(m.payDay) : '',
       };
     }
   },
@@ -356,6 +475,9 @@ Page({
   settingsVM() {
     const d = this.settingsDraft;
     const idx = d.method === 'equal' ? 1 : 0;
+    const ownerOptions = this.ownerOptions();
+    let ownerIndex = ownerOptions.findIndex(o => o.value === (d.ownerId || ''));
+    if (ownerIndex < 0) ownerIndex = 0;
     return {
       name: d.name,
       principal: d.principal,
@@ -364,12 +486,28 @@ Page({
       startYM: d.startYM,
       methodIndex: idx,
       methodLabel: METHOD_OPTIONS[idx].label,
+      ownerOptions,
+      ownerIndex,
+      ownerLabel: ownerOptions[ownerIndex].label,
+      payDay: d.payDay,
     };
   },
 
   onSettingsInput(e) {
     if (!this.settingsDraft) return;
     this.settingsDraft[e.currentTarget.dataset.key] = e.detail.value;
+  },
+
+  onSettingsOwnerPicker(e) {
+    if (!this.settingsDraft) return;
+    const options = this.ownerOptions();
+    const idx = Number(e.detail.value);
+    const opt = options[idx] || options[0];
+    this.settingsDraft.ownerId = opt.value;
+    this.setData({
+      'mortgage.settings.ownerIndex': idx,
+      'mortgage.settings.ownerLabel': opt.label,
+    });
   },
 
   onSettingsMonthPicker(e) {
@@ -421,6 +559,8 @@ Page({
       patch.mortgage = V.buildMortgage(this.ledger, ui, m, settings);
     } else if (ui.tab === 'cards') {
       patch.cards = V.buildCards(this.ledger, ui);
+    } else if (ui.tab === 'extra') {
+      patch.extra = V.buildExtra(this.ledger);
     } else {
       patch.invest = V.buildInvest(this.ledger);
     }
@@ -685,7 +825,9 @@ Page({
 
   confirmImport(d) {
     const n = arr => (Array.isArray(arr) ? arr.length : 0);
-    const summary = `房贷 ${n(d.mortgages)} 套 · 银行卡 ${n(d.cards)} 张 · 持仓 ${n(d.investments)} 条`;
+    const extraCount = n(d.assets) + n(d.liabilities) + n(d.policies);
+    const summary = `房贷 ${n(d.mortgages)} 套 · 银行卡 ${n(d.cards)} 张 · 持仓 ${n(d.investments)} 条` +
+      (extraCount ? ` · 家底 ${extraCount} 项` : '') + (n(d.members) ? ` · 成员 ${n(d.members)} 位` : '');
     const currentCount = n(this.ledger.mortgages) + n(this.ledger.cards) + n(this.ledger.investments);
     this.confirmModal(
       `将导入：${summary}。${currentCount > 0 ? '当前数据会先自动存入本机快照，可在「设置与数据 → 恢复上次快照」找回。' : ''}`,
@@ -737,7 +879,11 @@ Page({
     if (a === 'clear-all') {
       this.confirmModal('确定清空所有数据？清空前会自动保留一份本机快照，可在「设置与数据 → 恢复上次快照」找回。', () => {
         this.pushSnapshot('清空前');
-        this.ledger = { version: E.DATA_VERSION, demo: false, mortgages: [], cards: [], investments: [] };
+        this.ledger = {
+          version: E.DATA_VERSION, demo: false, members: [],
+          mortgages: [], cards: [], investments: [],
+          assets: [], liabilities: [], policies: [],
+        };
         ui.mortgageId = null;
         this.settingsDraft = null;
         this.save();
@@ -787,6 +933,180 @@ Page({
       return;
     }
 
+    /* ---------- 家庭成员 ---------- */
+    if (a === 'manage-members') { this.openMembersModal(); return; }
+    if (a === 'add-member') { this.openMemberForm(null); return; }
+    if (a === 'edit-member') {
+      const member = (data.members || []).find(x => x.id === id);
+      if (!member) return;
+      this.openMemberForm(member);
+      return;
+    }
+    if (a === 'del-member') {
+      const member = (data.members || []).find(x => x.id === id);
+      if (!member) return;
+      this.deleteMember(member);
+      return;
+    }
+
+    /* ---------- 家底：其他资产 ---------- */
+    if (a === 'add-asset' || a === 'edit-asset') {
+      const old = a === 'edit-asset' ? (data.assets || []).find(x => x.id === id) : null;
+      if (a === 'edit-asset' && !old) return;
+      this.openModal({
+        title: old ? '编辑其他资产' : '添加其他资产',
+        fields: [
+          inputField('name', '资产名称', old ? old.name : '', { placeholder: '如：自住房产、公积金账户' }),
+          selectField('category', '资产类型', old ? (old.category || '其他') : '房产市值', ASSET_CATEGORY_OPTIONS, { full: true }),
+          inputField('value', '当前估值（元）', old ? String(num(old.value)) : '', { numeric: true }),
+          this.ownerSelectField(old ? (old.ownerId || '') : '', '归属成员'),
+          inputField('note', '备注（可选）', old ? (old.note || '') : ''),
+        ],
+        note: '其他资产会计入总资产与净资产；同一项资产只填当前估值，后续变动请直接编辑估值。',
+      }, v => {
+        if (dec(v.value) <= 0) { this.toast('估值需大于 0'); return false; }
+        const item = {
+          id: old ? old.id : uid(),
+          name: String(v.name || '').trim() || '未命名资产',
+          category: v.category || '其他',
+          value: dec(v.value),
+          ownerId: v.ownerId || '',
+          note: v.note || '',
+        };
+        data.assets = data.assets || [];
+        if (old) data.assets[data.assets.indexOf(old)] = item;
+        else data.assets.push(item);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '已修改' : '已添加其他资产');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-asset') {
+      this.confirmModal('确定删除这项其他资产？删除前会自动留存本机快照。', () => {
+        this.pushSnapshot('删除其他资产前');
+        data.assets = (data.assets || []).filter(x => x.id !== id);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+
+    /* ---------- 家底：其他负债 ---------- */
+    if (a === 'add-liability' || a === 'edit-liability') {
+      const old = a === 'edit-liability' ? (data.liabilities || []).find(x => x.id === id) : null;
+      if (a === 'edit-liability' && !old) return;
+      this.openModal({
+        title: old ? '编辑其他负债' : '添加其他负债',
+        fields: [
+          inputField('name', '负债名称', old ? old.name : '', { placeholder: '如：招行信用卡、车贷' }),
+          selectField('category', '负债类型', old ? (old.category || '其他') : '信用卡', LIABILITY_CATEGORY_OPTIONS, { full: true }),
+          inputField('balance', '当前未还余额（元）', old ? String(num(old.balance)) : '', { numeric: true }),
+          inputField('repayDay', '每月还款日（1-28，可选）', old && old.repayDay ? String(old.repayDay) : '', { integer: true, placeholder: '如 8，留空则不提醒' }),
+          this.ownerSelectField(old ? (old.ownerId || '') : '', '归属成员'),
+          inputField('note', '备注（可选）', old ? (old.note || '') : ''),
+        ],
+        note: '其他负债会计入总负债与净资产；设置了每月还款日会在「总览 → 近期提醒」中显示。试算月供请使用「房贷」页。',
+      }, v => {
+        if (dec(v.balance) <= 0) { this.toast('余额需大于 0'); return false; }
+        const repayDay = this.parsePayDay(v.repayDay);
+        if (repayDay < 0) { this.toast('还款日需为 1-28 的整数'); return false; }
+        const item = {
+          id: old ? old.id : uid(),
+          name: String(v.name || '').trim() || '未命名负债',
+          category: v.category || '其他',
+          balance: dec(v.balance),
+          repayDay,
+          ownerId: v.ownerId || '',
+          note: v.note || '',
+        };
+        data.liabilities = data.liabilities || [];
+        if (old) data.liabilities[data.liabilities.indexOf(old)] = item;
+        else data.liabilities.push(item);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '已修改' : '已添加其他负债');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-liability') {
+      this.confirmModal('确定删除这项其他负债？删除前会自动留存本机快照。', () => {
+        this.pushSnapshot('删除其他负债前');
+        data.liabilities = (data.liabilities || []).filter(x => x.id !== id);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+
+    /* ---------- 家底：保险保单 ---------- */
+    if (a === 'add-policy' || a === 'edit-policy') {
+      const old = a === 'edit-policy' ? (data.policies || []).find(x => x.id === id) : null;
+      if (a === 'edit-policy' && !old) return;
+      this.openModal({
+        title: old ? '编辑保单' : '添加保单',
+        fields: [
+          inputField('name', '保单 / 产品名称', old ? old.name : '', { placeholder: '如：XX 重疾险' }),
+          selectField('category', '险种', old ? (old.category || '其他') : '重疾险', POLICY_CATEGORY_OPTIONS, { full: true }),
+          inputField('insured', '被保人', old ? (old.insured || '') : '', { placeholder: '如：本人、配偶、孩子' }),
+          this.ownerSelectField(old ? (old.ownerId || '') : '', '投保人 / 归属成员'),
+          inputField('coverage', '保额（元，可选）', old ? String(num(old.coverage)) : '', { numeric: true }),
+          inputField('premium', '每期保费（元）', old ? String(num(old.premium)) : '', { numeric: true }),
+          selectField('payFreq', '缴费频率', old ? (old.payFreq === 'month' ? 'month' : 'year') : 'year', POLICY_FREQ_OPTIONS, { full: true }),
+          dateField('nextPayDate', '下次缴费日（可选）', old ? (old.nextPayDate || '') : '', 'day', { allowEmpty: true }),
+          dateField('expireDate', '保障到期日（可选）', old ? (old.expireDate || '') : '', 'day', { allowEmpty: true }),
+          inputField('cashValue', '现金价值（元，可选）', old ? String(num(old.cashValue)) : '', { numeric: true }),
+          inputField('note', '备注（可选）', old ? (old.note || '') : ''),
+        ],
+        note: '现金价值会计入总资产，年缴保费 ÷ 12 计入月度净现金流；下次缴费日与到期日会进入「近期提醒」。消费型保险现金价值通常为 0。',
+      }, v => {
+        const coverage = dec(v.coverage), premium = dec(v.premium), cashValue = dec(v.cashValue);
+        if (coverage < 0 || premium < 0 || cashValue < 0) { this.toast('金额不能为负数'); return false; }
+        const item = {
+          id: old ? old.id : uid(),
+          name: String(v.name || '').trim() || '未命名保单',
+          category: v.category || '其他',
+          insured: String(v.insured || '').trim(),
+          ownerId: v.ownerId || '',
+          coverage,
+          premium,
+          payFreq: v.payFreq === 'month' ? 'month' : 'year',
+          nextPayDate: v.nextPayDate || '',
+          expireDate: v.expireDate || '',
+          cashValue,
+          note: v.note || '',
+        };
+        data.policies = data.policies || [];
+        if (old) data.policies[data.policies.indexOf(old)] = item;
+        else data.policies.push(item);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '已修改' : '已添加保单');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-policy') {
+      this.confirmModal('确定删除这份保单？删除前会自动留存本机快照。', () => {
+        this.pushSnapshot('删除保单前');
+        data.policies = (data.policies || []).filter(x => x.id !== id);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+
     /* ---------- 房贷 ---------- */
     if (a === 'add-mortgage') {
       this.openModal({
@@ -801,9 +1121,13 @@ Page({
             { value: 'annuity', label: '等额本息' },
             { value: 'equal', label: '等额本金' },
           ], { full: true }),
+          this.ownerSelectField('', '归属成员'),
+          inputField('payDay', '每月还款日（1-28，可选）', '', { integer: true, placeholder: '如 15，留空则不提醒' }),
         ],
       }, v => {
         if (dec(v.principal) <= 0 || num(v.termYears) <= 0) { this.toast('金额和年限需大于 0'); return false; }
+        const payDay = this.parsePayDay(v.payDay);
+        if (payDay < 0) { this.toast('还款日需为 1-28 的整数'); return false; }
         const nm = {
           id: uid(),
           name: v.name || '我的房贷',
@@ -812,6 +1136,8 @@ Page({
           startYM: v.startYM || CUR_YM,
           termYears: num(v.termYears),
           method: v.method === 'equal' ? 'equal' : 'annuity',
+          ownerId: v.ownerId || '',
+          payDay,
           events: [],
         };
         data.mortgages = data.mortgages || [];
@@ -830,6 +1156,8 @@ Page({
       const d = this.settingsDraft;
       if (!m || !d) return;
       if (dec(d.principal) <= 0 || num(d.termYears) <= 0) { this.toast('金额和年限需大于 0'); return; }
+      const payDay = this.parsePayDay(d.payDay);
+      if (payDay < 0) { this.toast('还款日需为 1-28 的整数'); return; }
       Object.assign(m, {
         name: d.name || '我的房贷',
         principal: dec(d.principal),
@@ -837,6 +1165,8 @@ Page({
         startYM: d.startYM || CUR_YM,
         termYears: num(d.termYears),
         method: d.method === 'equal' ? 'equal' : 'annuity',
+        ownerId: d.ownerId || '',
+        payDay,
       });
       this.settingsDraft = null;
       this.markMine();
@@ -940,6 +1270,7 @@ Page({
           inputField('bank', '银行', card.bank || ''),
           inputField('balance', '基准余额（元）', card.balance != null ? String(card.balance) : '0', { numeric: true }),
           inputField('annualRate', '年利率（%）', card.annualRate != null ? pct(card.annualRate) : '0.2', { numeric: true }),
+          this.ownerSelectField(card.ownerId || '', '归属成员'),
         ],
         note: `基准余额是开始记账时的金额。已设置的资金变动会自动累加到当前余额，不用手动改这里。${a === 'edit-card' ? `当前余额约 ¥${fmt0(editCur)}。` : ''}`,
       }, v => {
@@ -949,6 +1280,7 @@ Page({
           bank: v.bank || '',
           balance: dec(v.balance),
           annualRate: normRate(dec(v.annualRate) / 100),
+          ownerId: v.ownerId || '',
           flows: card.flows || [],
           rateEvents: card.rateEvents || [],
         };
@@ -1199,6 +1531,7 @@ Page({
           inputField('prevPrice', '昨收 / 昨日净值（可选）', old && old.prevPrice ? String(num(old.prevPrice)) : '', { numeric: true }),
           dateField('priceDate', '净值日期', old && old.priceDate ? old.priceDate : TODAY, 'day'),
           inputField('note', '备注（可选）', old ? old.note : ''),
+          this.ownerSelectField(old ? (old.ownerId || '') : '', '归属成员'),
         ],
         note: '建仓份额与成本单价是你的初始持仓；之后的买入/卖出请到持仓卡片上点「+ 买入」「− 卖出」记录，当前份额由流水自动算出。净值可联网自动刷新，账目数据不会上传。',
       }, v => {
@@ -1215,6 +1548,7 @@ Page({
           prevPrice: dec(v.prevPrice) || (old ? dec(old.prevPrice) : 0),
           priceDate: v.priceDate || TODAY,
           note: v.note || '',
+          ownerId: v.ownerId || '',
           trades: old && Array.isArray(old.trades) ? old.trades : [],
         };
         data.investments = data.investments || [];

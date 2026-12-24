@@ -1143,6 +1143,56 @@ view, text, input, picker, scroll-view, image {
 .trade-ops { display: flex; margin-top: 4px; margin-left: -6px; }
 .trade-ops .mini-op { margin-right: 6px; }
 
+/* ---------- 家底 / 提醒 / 成员 ---------- */
+.hero-extra { background: linear-gradient(150deg, #2D3A56 0%, #1E2B46 52%, #131D33 100%); }
+.rem-row { display: flex; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.rem-row:last-child { border-bottom: 0; }
+.rem-badge {
+  width: 48px;
+  padding: 5px 0;
+  border-radius: 12px;
+  background: #F3EDDF;
+  border: 1px solid #E9DFC9;
+  color: #6B4E1C;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 11px;
+}
+.rem-badge.urgent { background: #FBECE7; border-color: #F0D4C8; color: var(--danger); }
+.rem-badge.soon { background: #FBF3E2; border-color: #EEE0C4; color: #8A5B16; }
+.rem-badge-k { font-size: 9.5px; line-height: 1.2; opacity: .8; }
+.rem-badge-d { font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; margin-top: 1px; line-height: 1.25; }
+.rem-main { flex: 1; min-width: 0; }
+.rem-title { font-size: 13.5px; font-weight: 650; color: var(--ink); line-height: 1.4; word-break: break-all; }
+.rem-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.45; word-break: break-all; }
+.rem-right { flex-shrink: 0; text-align: right; margin-left: 10px; }
+.rem-when { font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.rem-when.urgent { color: var(--danger); }
+.rem-when.soon { color: #8A5B16; }
+.rem-amount { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.rem-more { font-size: 11px; color: var(--faint); padding: 10px 0 8px; border-top: 1px dashed var(--line); margin-top: 2px; line-height: 1.5; }
+
+.xrow { display: flex; align-items: flex-start; padding: 13px 0; border-bottom: 1px solid var(--line-soft); }
+.xrow:last-child { border-bottom: 0; }
+.xrow-main { flex: 1; min-width: 0; padding-top: 1px; }
+.xrow-title { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.4; word-break: break-all; }
+.xrow-title .tag { margin-left: 6px; vertical-align: 1px; }
+.xrow-sub { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.5; word-break: break-all; }
+.xrow-right { flex-shrink: 0; text-align: right; margin-left: 10px; }
+.xrow-right .money { font-size: 14.5px; }
+.xrow-right-sub { font-size: 10px; color: var(--faint); margin-top: 2px; }
+.xrow-ops { display: flex; justify-content: flex-end; margin-top: 1px; }
+.xrow-ops .mini-op { margin-left: 4px; }
+
+.member-list { margin-bottom: 4px; }
+.member-row { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.member-row:last-child { border-bottom: 0; }
+.member-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; color: var(--ink); margin-left: 2px; word-break: break-all; }
+.member-row .mini-op { margin-left: 4px; }
+
 /* ---------- 底部标签栏（浮起胶囊） ---------- */
 .tabbar {
   position: fixed;

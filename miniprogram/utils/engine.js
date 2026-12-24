@@ -7,32 +7,38 @@ const {
 
 /* ============================ 数据 ============================ */
 // 数据结构版本：后续加字段时递增并在 normalizeDataShape 里做增量迁移
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
 function defaultData() {
   return {
     version: DATA_VERSION,
     demo: true,
+    members: [],
     mortgages: [{
       id: uid(), name: '示例房贷', principal: 1000000, annualRate: 0.031, startYM: '2020-01', termYears: 30, method: 'annuity',
+      ownerId: '', payDay: 0,
       events: [
         { id: uid(), type: 'rate', ym: '2024-01', rate: 0.029 },
         { id: uid(), type: 'prepay', ym: '2025-06', amount: 200000, mode: 'shorten' },
       ],
     }],
     cards: [
-      { id: uid(), name: '日常活期', bank: '工商银行', balance: 52000, annualRate: 0.002 },
-      { id: uid(), name: '三年定期', bank: '建设银行', balance: 150000, annualRate: 0.0215 },
+      { id: uid(), name: '日常活期', bank: '工商银行', balance: 52000, annualRate: 0.002, ownerId: '', flows: [], rateEvents: [] },
+      { id: uid(), name: '三年定期', bank: '建设银行', balance: 150000, annualRate: 0.0215, ownerId: '', flows: [], rateEvents: [] },
     ],
     investments: [],
+    assets: [],
+    liabilities: [],
+    policies: [],
   };
 }
 
 // 旧版单套 mortgage → 多套 mortgages 数组；每套补 id 与 events
 function normalizeDataShape(d) {
   const fromVersion = typeof d.version === 'number' ? d.version : 1;
-  // 未来从低版本到高版本的迁移集中写在这里（当前 v1→v2 仅补齐 version 与既有字段结构）
+  // 未来从低版本到高版本的迁移集中写在这里
   if (fromVersion < 2) { /* v1 → v2: 无破坏性结构变化，下方通用规范化即可 */ }
+  if (fromVersion < 3) { /* v2 → v3: 补齐成员、其他资产负债、保单字段 */ }
   d.version = DATA_VERSION;
   if (!Array.isArray(d.mortgages)) d.mortgages = [];
   if (d.mortgage && typeof d.mortgage === 'object' && !Array.isArray(d.mortgage)) {
@@ -45,11 +51,81 @@ function normalizeDataShape(d) {
     if (!m.id) m.id = uid();
     if (!Array.isArray(m.events)) m.events = [];
     if (!m.name) m.name = '我的房贷';
+    m.ownerId = m.ownerId || '';
+    m.payDay = (num(m.payDay) >= 1 && num(m.payDay) <= 28) ? Math.round(num(m.payDay)) : 0;
   });
   d.cards = Array.isArray(d.cards) ? d.cards : [];
   d.investments = Array.isArray(d.investments) ? d.investments : [];
+  d.cards.forEach(c => { if (c && typeof c === 'object') c.ownerId = c.ownerId || ''; });
+  d.investments.forEach(inv => { if (inv && typeof inv === 'object') inv.ownerId = inv.ownerId || ''; });
   normalizeRates(d);
+  normalizeExtra(d);
   return d;
+}
+
+function normalizeDateStr(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}$/.test(s)) return s + '-01';
+  return '';
+}
+
+// 家庭成员、其他资产/负债、保险保单
+function normalizeExtra(d) {
+  d.members = (Array.isArray(d.members) ? d.members : [])
+    .filter(m => m && typeof m === 'object')
+    .map(m => ({ id: m.id || uid(), name: String(m.name || '').trim() || '未命名成员' }));
+  d.assets = (Array.isArray(d.assets) ? d.assets : [])
+    .filter(a => a && typeof a === 'object')
+    .map(a => ({
+      id: a.id || uid(),
+      name: String(a.name || '').trim() || '未命名资产',
+      category: a.category || '其他',
+      value: dec(a.value),
+      ownerId: a.ownerId || '',
+      note: a.note || '',
+    }));
+  d.liabilities = (Array.isArray(d.liabilities) ? d.liabilities : [])
+    .filter(l => l && typeof l === 'object')
+    .map(l => ({
+      id: l.id || uid(),
+      name: String(l.name || '').trim() || '未命名负债',
+      category: l.category || '其他',
+      balance: dec(l.balance),
+      repayDay: (num(l.repayDay) >= 1 && num(l.repayDay) <= 28) ? Math.round(num(l.repayDay)) : 0,
+      ownerId: l.ownerId || '',
+      note: l.note || '',
+    }));
+  d.policies = (Array.isArray(d.policies) ? d.policies : [])
+    .filter(p => p && typeof p === 'object')
+    .map(p => ({
+      id: p.id || uid(),
+      name: String(p.name || '').trim() || '未命名保单',
+      category: p.category || '其他',
+      insured: p.insured || '',
+      ownerId: p.ownerId || '',
+      coverage: dec(p.coverage),
+      premium: dec(p.premium),
+      payFreq: p.payFreq === 'month' ? 'month' : 'year',
+      nextPayDate: normalizeDateStr(p.nextPayDate),
+      expireDate: normalizeDateStr(p.expireDate),
+      cashValue: dec(p.cashValue),
+      note: p.note || '',
+    }));
+  return d;
+}
+
+function extraStats(data) {
+  data = data || {};
+  const assets = Array.isArray(data.assets) ? data.assets : [];
+  const liabilities = Array.isArray(data.liabilities) ? data.liabilities : [];
+  const policies = Array.isArray(data.policies) ? data.policies : [];
+  const totalAssets = assets.reduce((s, a) => s + num(a.value), 0);
+  const totalLiabilities = liabilities.reduce((s, l) => s + num(l.balance), 0);
+  const policyCash = policies.reduce((s, p) => s + num(p.cashValue), 0);
+  const annualPremium = policies.reduce((s, p) => s + (p.payFreq === 'month' ? num(p.premium) * 12 : num(p.premium)), 0);
+  return { assets, liabilities, policies, totalAssets, totalLiabilities, policyCash, annualPremium };
 }
 
 function normalizeRates(d) {
@@ -405,7 +481,7 @@ function invStats(investments) {
 
 module.exports = {
   DATA_VERSION,
-  defaultData, normalizeDataShape, normalizeRates,
+  defaultData, normalizeDataShape, normalizeExtra, normalizeRates, extraStats,
   annuity, buildSchedule, buildScheduleFull, mortgageStatus, mortgageStats,
   flowHappens, rateAt, flowNetAt, timelineStart, simMonth, simulate, cardCurrent, projectCard, cardStats, flowDesc,
   normalizeInvTrades, replayInv, invOne, invStats,

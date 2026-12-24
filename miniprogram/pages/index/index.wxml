@@ -90,8 +90,8 @@
           <view class="v">¥{{overview.totalAssets}}</view>
         </view>
         <view class="split-item">
-          <view class="k"><text class="split-dot debt"></text>房贷剩余本金</view>
-          <view class="v">¥{{overview.remainPrincipal}}</view>
+          <view class="k"><text class="split-dot debt"></text>总负债（房贷 + 其他）</view>
+          <view class="v">¥{{overview.totalDebt}}</view>
         </view>
       </view>
       <block wx:if="{{overview.hasBreakdown}}">
@@ -123,7 +123,51 @@
         <text>银行卡计划存取 · 月均</text>
         <text class="foot-val">{{overview.monthlyPlanNetText}}</text>
       </view>
+      <view class="stat-strip-foot" wx:if="{{overview.hasPremium}}">
+        <text>保费月均（年缴保费 ÷ 12，已计入现金流）</text>
+        <text class="foot-val">−¥{{overview.monthlyPremiumText}}</text>
+      </view>
     </view>
+
+    <block wx:if="{{overview.hasReminders}}">
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">近期提醒</text><text class="sec-sub">未来 60 天内 · 每月固定还款日</text></view>
+      </view>
+      <view class="card list-card">
+        <view class="rem-row" wx:for="{{overview.reminderRows}}" wx:key="key">
+          <view class="rem-badge {{item.urgencyClass}}">
+            <text class="rem-badge-k">{{item.kind}}</text>
+            <text class="rem-badge-d">{{item.dateText}}</text>
+          </view>
+          <view class="rem-main">
+            <view class="rem-title">{{item.title}}</view>
+            <view class="rem-desc">{{item.desc}}</view>
+          </view>
+          <view class="rem-right">
+            <view class="rem-when {{item.urgencyClass}}">{{item.whenText}}</view>
+            <view class="rem-amount" wx:if="{{item.amountText}}">{{item.amountText}}</view>
+          </view>
+        </view>
+        <view class="rem-more" wx:if="{{overview.reminderMore}}">另有 {{overview.reminderMoreCount}} 条提醒，可在「家底」中查看保单与负债明细</view>
+      </view>
+    </block>
+
+    <block wx:if="{{overview.hasMembers}}">
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">成员资产</text><text class="sec-sub">按归属汇总 · 资产 − 负债</text></view>
+        <view class="sec-link" bindtap="onAction" data-action="manage-members">管理成员</view>
+      </view>
+      <view class="card list-card">
+        <view class="lrow" wx:for="{{overview.memberRows}}" wx:key="key">
+          <view class="avatar">{{item.initial}}</view>
+          <view class="lrow-main">
+            <view class="lrow-title">{{item.name}}</view>
+            <view class="lrow-sub">{{item.desc}}</view>
+          </view>
+          <view class="lrow-right"><view class="money" style="color:{{item.netColor}}">{{item.netText}}</view></view>
+        </view>
+      </view>
+    </block>
 
     <view class="sec-head">
       <view class="sec-title-wrap"><text class="sec-title">资金速览</text><text class="sec-sub">{{overview.cardCount}} 个账户</text></view>
@@ -230,7 +274,7 @@
         <view class="hero-amount">
           <text class="cur">¥</text><text class="num">{{mortgage.current.remainTotal}}</text>
         </view>
-        <view class="hero-desc">{{mortgage.current.ratePct}}% 起 · 剩余 {{mortgage.current.monthsLeft}} 期</view>
+        <view class="hero-desc">{{mortgage.current.ratePct}}% 起 · 剩余 {{mortgage.current.monthsLeft}} 期{{mortgage.current.extraDesc ? ' · ' + mortgage.current.extraDesc : ''}}</view>
         <view class="hero-split">
           <view class="split-item">
             <view class="k">剩余本金</view>
@@ -345,6 +389,16 @@
               <view class="picker">{{mortgage.settings.methodLabel}}</view>
             </picker>
           </view>
+          <view class="field">
+            <view class="field-label">归属成员</view>
+            <picker mode="selector" range="{{mortgage.settings.ownerOptions}}" range-key="label" value="{{mortgage.settings.ownerIndex}}" bindchange="onSettingsOwnerPicker">
+              <view class="picker">{{mortgage.settings.ownerLabel}}</view>
+            </picker>
+          </view>
+          <view class="field">
+            <view class="field-label">每月还款日（1-28，可选）</view>
+            <input class="input" type="number" value="{{mortgage.settings.payDay}}" data-key="payDay" bindinput="onSettingsInput" placeholder="如 15，留空不提醒" />
+          </view>
         </view>
         <view class="hint">修改这里的参数会重新生成整张还款计划。若只想从某个月起改变利率，请用上方「修改利率」；若已发生提前还款，请用「提前还款」记录。</view>
         <view class="settings-actions">
@@ -394,7 +448,7 @@
             <view class="avatar">{{card.initial}}</view>
             <view class="bank-main">
               <view class="bank-name">{{card.name}}<text class="tag g">{{card.ratePct}}%</text></view>
-              <view class="bank-sub">{{card.bank}} · 月息 ¥{{card.monthlyInterest}}</view>
+              <view class="bank-sub">{{card.bank}} · 月息 ¥{{card.monthlyInterest}}{{card.ownerText}}</view>
             </view>
             <view class="bank-right"><view class="money">¥{{card.current}}</view></view>
           </view>
@@ -545,6 +599,127 @@
     <view class="info-note">「↻ 刷新」从公开行情接口（腾讯）读取最新价，失败时可用「手动填」。股票为盘中实时价；基金为已公布单位净值，通常当天晚上才更新（QDII 更晚）。当日盈亏只统计净值日期为今天的基金和股票：基金今日净值未出时，其涨跌不计入当日盈亏，卡片与汇总都会标注「未计入」，晚间净值更新后再点刷新就会自动计入。基金按类别拆成权益类与债券类两个分组。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</view>
   </block>
 
+  <!-- ==================== 家底 ==================== -->
+  <block wx:elif="{{tab === 'extra'}}">
+    <view class="hero hero-extra">
+      <view class="hero-glow"></view>
+      <view class="hero-ring"></view>
+      <view class="hero-top">
+        <text class="hero-eyebrow">家底 · 其他资产与保障</text>
+        <text class="hero-badge">{{extra.totalCount}} 项</text>
+      </view>
+      <view class="hero-amount">
+        <text class="cur">¥</text><text class="num">{{extra.assetSumText}}</text>
+      </view>
+      <view class="hero-desc">其他资产 + 保单现金价值 · 减其他负债后净额 {{extra.netExtraText}}</view>
+      <view class="hero-split">
+        <view class="split-item">
+          <view class="k"><text class="split-dot asset"></text>其他资产 + 保单现金</view>
+          <view class="v">¥{{extra.assetSumText}}</view>
+        </view>
+        <view class="split-item">
+          <view class="k"><text class="split-dot debt"></text>其他负债</view>
+          <view class="v">¥{{extra.liabilityTotal}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="stat-strip" wx:if="{{extra.hasPremium}}">
+      <view class="stat-strip-main">
+        <view class="strip-item">
+          <view class="k">年缴保费合计</view>
+          <view class="v">¥{{extra.annualPremium}}</view>
+        </view>
+        <view class="strip-divider"></view>
+        <view class="strip-item">
+          <view class="k">折合每月保费</view>
+          <view class="v">¥{{extra.monthlyPremium}}</view>
+        </view>
+      </view>
+      <view class="stat-strip-foot">
+        <text>保费月均已计入总览的月度净现金流</text>
+      </view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">其他资产</text><text class="sec-sub">{{extra.assetCount}} 项 · 合计 ¥{{extra.assetTotal}}</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-asset">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{extra.assets.length}}">
+        <view class="xrow" wx:for="{{extra.assets}}" wx:key="id">
+          <view class="avatar">{{item.initial}}</view>
+          <view class="xrow-main">
+            <view class="xrow-title">{{item.name}}<text class="tag">{{item.category}}</text></view>
+            <view class="xrow-sub">{{item.desc}}</view>
+          </view>
+          <view class="xrow-right">
+            <view class="money">¥{{item.valueText}}</view>
+            <view class="xrow-ops">
+              <view class="mini-op" catchtap="onAction" data-action="edit-asset" data-id="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-asset" data-id="{{item.id}}">删</view>
+            </view>
+          </view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有其他资产（房产市值、公积金、养老金、理财、黄金、外币等），点右上角「＋ 添加」。</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">其他负债</text><text class="sec-sub">{{extra.liabilityCount}} 项 · 合计 ¥{{extra.liabilityTotal}}</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-liability">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{extra.liabilities.length}}">
+        <view class="xrow" wx:for="{{extra.liabilities}}" wx:key="id">
+          <view class="avatar warm">{{item.initial}}</view>
+          <view class="xrow-main">
+            <view class="xrow-title">{{item.name}}<text class="tag o">{{item.category}}</text></view>
+            <view class="xrow-sub">{{item.desc}}</view>
+          </view>
+          <view class="xrow-right">
+            <view class="money clay">¥{{item.balanceText}}</view>
+            <view class="xrow-ops">
+              <view class="mini-op" catchtap="onAction" data-action="edit-liability" data-id="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-liability" data-id="{{item.id}}">删</view>
+            </view>
+          </view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有其他负债（信用卡、车贷、消费贷、亲友借款等），点右上角「＋ 添加」。</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">保险保单</text><text class="sec-sub">{{extra.policyCount}} 份 · 现金价值 ¥{{extra.policyCash}}</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-policy">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{extra.policies.length}}">
+        <view class="xrow" wx:for="{{extra.policies}}" wx:key="id">
+          <view class="avatar ink">{{item.initial}}</view>
+          <view class="xrow-main">
+            <view class="xrow-title">{{item.name}}<text class="tag g">{{item.tagText}}</text></view>
+            <view class="xrow-sub">{{item.desc}}</view>
+            <view class="xrow-sub">{{item.metaText}}</view>
+            <view class="xrow-sub" wx:if="{{item.note}}">备注：{{item.note}}</view>
+            <view class="xrow-ops">
+              <view class="mini-op" catchtap="onAction" data-action="edit-policy" data-id="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-policy" data-id="{{item.id}}">删</view>
+            </view>
+          </view>
+          <view class="xrow-right">
+            <view class="money gold">¥{{item.cashValueText}}</view>
+            <view class="xrow-right-sub">现金价值</view>
+          </view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有保单，点右上角「＋ 添加」记录保额、保费、被保人与续费日。</view>
+    </view>
+
+    <view class="info-note">其他资产按当前估值计入总资产；保单现金价值计入总资产，年缴保费 ÷ 12 计入月度净现金流；其他负债计入总负债。还款日与保单缴费/到期提醒仅在本机打开小程序时计算展示，不会发送推送。</view>
+    <view class="footer-note">数据仅保存在本机小程序 · 离线可用</view>
+  </block>
+
   <!-- ==================== 底部标签栏 ==================== -->
   <view class="tabbar">
     <view class="tabbar-inner">
@@ -563,6 +738,10 @@
       <view class="tab-item {{tab === 'invest' ? 'on' : ''}}" bindtap="onTab" data-tab="invest">
         <image class="tab-ic" src="{{tab === 'invest' ? '/assets/icons/tab-invest-on.png' : '/assets/icons/tab-invest.png'}}" mode="aspectFit" />
         <text class="tab-tx">投资</text>
+      </view>
+      <view class="tab-item {{tab === 'extra' ? 'on' : ''}}" bindtap="onTab" data-tab="extra">
+        <image class="tab-ic" src="{{tab === 'extra' ? '/assets/icons/tab-extra-on.png' : '/assets/icons/tab-extra.png'}}" mode="aspectFit" />
+        <text class="tab-tx">家底</text>
       </view>
     </view>
   </view>
@@ -608,6 +787,7 @@
 
         <block wx:elif="{{modal.kind === 'settings'}}">
           <view class="settings-buttons">
+            <view class="btn ghost full" bindtap="onAction" data-action="manage-members">家庭成员管理</view>
             <view class="btn ghost full" bindtap="onAction" data-action="export-json">导出备份（JSON）</view>
             <view class="btn ghost full" bindtap="onAction" data-action="export-encrypted">导出加密备份（密码保护）</view>
             <view class="btn ghost full" bindtap="onAction" data-action="import-json">导入备份（聊天文件）</view>
@@ -633,6 +813,19 @@
             <view class="help-p bold">4. 计息简化</view>
             <view class="help-p">按月计息，月利率 = 年利率 ÷ 12；提前还款与利率变更均在当月月初生效。</view>
           </view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'members'}}">
+          <view class="member-list">
+            <view class="member-row" wx:for="{{modal.members}}" wx:key="id">
+              <view class="avatar">{{item.initial}}</view>
+              <view class="member-name">{{item.name}}</view>
+              <view class="mini-op" catchtap="onAction" data-action="edit-member" data-id="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-member" data-id="{{item.id}}">删</view>
+            </view>
+            <view class="empty-inline" wx:if="{{!modal.members.length}}">还没有家庭成员。</view>
+          </view>
+          <view class="btn primary full" bindtap="onAction" data-action="add-member">＋ 添加成员</view>
         </block>
 
         <block wx:elif="{{modal.kind === 'trades'}}">
