@@ -1,0 +1,1268 @@
+/* 家有账簿 · 房贷与资金管理 —— 微信小程序单页应用 */
+const F = require('../../utils/format.js');
+const E = require('../../utils/engine.js');
+const Q = require('../../utils/quotes.js');
+const V = require('../../utils/views.js');
+const S = require('../../utils/secure.js');
+
+const {
+  CUR_YM, TODAY, uid, num, dec, normRate,
+  fmt, fmt0, fmtShares, fmtUnit, pct, signedFmt,
+} = F;
+
+const KEY = 'qiandai_data_v1';
+const SNAP_KEY = 'qiandai_snapshots_v1';
+const MAX_SNAPSHOTS = 5;
+const METHOD_OPTIONS = [
+  { value: 'annuity', label: '等额本息（每月月供相同）' },
+  { value: 'equal', label: '等额本金（月供逐月递减）' },
+];
+const TYPE_OPTIONS = [
+  { value: 'fund', label: '基金' },
+  { value: 'stock', label: '股票' },
+];
+const FUND_KIND_OPTIONS = [
+  { value: 'equity', label: '权益类基金' },
+  { value: 'bond', label: '债券类基金' },
+];
+const FLOW_TYPE_OPTIONS = [
+  { value: 'in', label: '存入（转钱进来）' },
+  { value: 'out', label: '取出（转钱出去）' },
+];
+const FLOW_MODE_OPTIONS = [
+  { value: 'once', label: '一次性（只在起始月发生）' },
+  { value: 'every', label: '重复（每月或每隔 N 个月）' },
+];
+const PREPAY_MODE_OPTIONS = [
+  { value: 'shorten', label: '缩短年限（月供基本不变）' },
+  { value: 'reduce', label: '减少月供（期数不变）' },
+];
+const TRADE_TYPE_OPTIONS = [
+  { value: 'buy', label: '买入' },
+  { value: 'sell', label: '卖出' },
+];
+const PAGE_HEADS = {
+  overview: { title: '总览', sub: '家庭资产全景' },
+  mortgage: { title: '房贷', sub: '多套贷款与还款计划' },
+  cards: { title: '银行卡', sub: '账户余额与复利推演' },
+  invest: { title: '投资', sub: '基金与股票持仓' },
+};
+
+/* ---------------- 弹窗字段构造 ---------------- */
+function inputField(key, label, value, opts) {
+  opts = opts || {};
+  return {
+    kind: 'input',
+    key,
+    label,
+    value: value == null ? '' : String(value),
+    type: opts.integer ? 'number' : (opts.numeric ? 'digit' : 'text'),
+    full: !!opts.full,
+    withLookup: !!opts.withLookup,
+    placeholder: opts.placeholder || '',
+  };
+}
+
+function selectField(key, label, value, options, opts) {
+  opts = opts || {};
+  let idx = options.findIndex(o => o.value === value);
+  if (idx < 0) idx = 0;
+  return {
+    kind: 'select',
+    key,
+    label,
+    value: options[idx].value,
+    display: options[idx].label,
+    options,
+    index: idx,
+    full: !!opts.full,
+  };
+}
+
+function dateField(key, label, value, fields, opts) {
+  opts = opts || {};
+  const v = value ? String(value) : '';
+  return {
+    kind: 'date',
+    key,
+    label,
+    fields: fields || 'month',
+    value: v,
+    display: v || '不限',
+    pickerValue: v || (fields === 'day' ? TODAY : CUR_YM),
+    allowEmpty: !!opts.allowEmpty,
+    full: opts.full !== false,
+  };
+}
+
+Page({
+  data: {
+    tab: 'overview',
+    pageTitle: PAGE_HEADS.overview.title,
+    pageSub: PAGE_HEADS.overview.sub,
+    curYM: CUR_YM,
+    maxDate: `${F.NOW.getFullYear() + 30}-12-31`,
+    methodOptions: METHOD_OPTIONS,
+    banners: { demo: false, backup: false, backupText: '' },
+    overview: {},
+    mortgage: { has: false },
+    cards: {},
+    invest: {},
+    modal: null,
+    toast: { show: false, msg: '' },
+  },
+
+  onLoad() {
+    this.ledger = this.loadData();
+    this.ui = { tab: 'overview', showAll: false, collapseSettings: true, cardShowAll: false, mortgageId: null };
+    this.settingsDraft = null;
+    this.modalOnSave = null;
+    this.lookupTimer = null;
+    this.lastLookupCode = '';
+    this.autoRefreshing = false;
+    this.lastAutoRefreshAt = 0;
+    this.render();
+  },
+
+  onUnload() {
+    clearTimeout(this._toastTimer);
+    clearTimeout(this.lookupTimer);
+  },
+
+  /* ---------------- 数据存取 ---------------- */
+  loadData() {
+    try {
+      const raw = wx.getStorageSync(KEY);
+      if (!raw) return E.defaultData();
+      const d = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!d || typeof d !== 'object') return E.defaultData();
+      E.normalizeDataShape(d);
+      return d;
+    } catch (e) {
+      return E.defaultData();
+    }
+  },
+
+  save() {
+    try {
+      wx.setStorageSync(KEY, JSON.stringify(this.ledger));
+    } catch (e) {
+      this.toast('保存失败，请检查存储空间');
+    }
+  },
+
+  markMine() {
+    this.ledger.demo = false;
+  },
+
+  /* ---------------- 本机快照（误删、导入前、清空前自动留存） ---------------- */
+  loadSnapshots() {
+    try {
+      const raw = wx.getStorageSync(SNAP_KEY);
+      if (!raw) return [];
+      const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return Array.isArray(list) ? list.filter(x => x && x.data) : [];
+    } catch (e) {
+      return [];
+    }
+  },
+
+  saveSnapshots(list) {
+    try {
+      wx.setStorageSync(SNAP_KEY, JSON.stringify(list.slice(-MAX_SNAPSHOTS)));
+    } catch (e) { /* 存储失败不阻断主流程 */ }
+  },
+
+  pushSnapshot(reason) {
+    if (!this.ledger) return;
+    try {
+      const list = this.loadSnapshots();
+      list.push({
+        at: Date.now(),
+        reason: reason || '自动',
+        data: JSON.parse(JSON.stringify(this.ledger)),
+      });
+      this.saveSnapshots(list);
+    } catch (e) { /* 快照失败不阻断主流程 */ }
+  },
+
+  restoreLatestSnapshot() {
+    const snaps = this.loadSnapshots();
+    const last = snaps[snaps.length - 1];
+    if (!last) { this.toast('没有可恢复的快照'); return; }
+    let d;
+    try {
+      d = JSON.parse(JSON.stringify(last.data));
+      E.normalizeDataShape(d);
+    } catch (e) {
+      this.toast('快照数据无效');
+      return;
+    }
+    // 用当前数据顶替被恢复的快照位置，避免反复恢复到同一条旧快照
+    snaps.pop();
+    try {
+      snaps.push({ at: Date.now(), reason: '恢复前', data: JSON.parse(JSON.stringify(this.ledger)) });
+    } catch (e) { /* ignore */ }
+    this.saveSnapshots(snaps);
+    this.ledger = d;
+    this.ui.mortgageId = null;
+    this.settingsDraft = null;
+    this.save();
+    this.closeModal();
+    this.render();
+    this.toast('已恢复快照');
+  },
+
+  /* ---------------- 提示与弹窗 ---------------- */
+  toast(msg) {
+    clearTimeout(this._toastTimer);
+    this.setData({ toast: { show: true, msg } });
+    this._toastTimer = setTimeout(() => {
+      this.setData({ 'toast.show': false });
+    }, 1800);
+  },
+
+  confirmModal(content, onConfirm) {
+    wx.showModal({
+      title: '提示',
+      content,
+      confirmColor: '#1B2B4A',
+      success: res => { if (res.confirm) onConfirm(); },
+    });
+  },
+
+  openModal(config, onSave) {
+    const fields = config.fields || [];
+    const values = {};
+    fields.forEach(fd => { values[fd.key] = fd.value != null ? fd.value : ''; });
+    const kind = config.kind || 'form';
+    this.modalOnSave = onSave || null;
+    this.setData({
+      modal: {
+        kind,
+        title: config.title || '',
+        fields,
+        values,
+        trades: config.trades || [],
+        invId: config.invId || '',
+        note: config.note || '',
+        showSave: kind === 'form',
+        saveText: config.saveText || '保存',
+        closeText: config.closeText || (kind === 'form' ? '取消' : '关闭'),
+        maxDate: this.data.maxDate,
+        hasSnapshot: !!config.hasSnapshot,
+        snapshotText: config.snapshotText || '',
+      },
+    });
+  },
+
+  closeModal() {
+    this.modalOnSave = null;
+    this.setData({ modal: null });
+  },
+
+  onMaskTap() {
+    this.closeModal();
+  },
+
+  noop() {},
+
+  onFieldInput(e) {
+    const key = e.currentTarget.dataset.key;
+    const val = e.detail.value;
+    const patch = {};
+    patch[`modal.values.${key}`] = val;
+    const modal = this.data.modal;
+    if (modal && Array.isArray(modal.fields)) {
+      const idx = modal.fields.findIndex(fd => fd.key === key);
+      if (idx >= 0) patch[`modal.fields[${idx}].value`] = val;
+    }
+    this.setData(patch);
+    if (key === 'code') {
+      const code = String(val || '').trim();
+      if (!/^\d{6}$/.test(code) && !/^(sh|sz|bj)\d{6}$/i.test(code)) return;
+      if (code === this.lastLookupCode) return;
+      this.lastLookupCode = code;
+      clearTimeout(this.lookupTimer);
+      this.lookupTimer = setTimeout(() => {
+        if (this.data.modal && this.data.modal.kind === 'form') this.lookupInvQuote(false);
+      }, 500);
+    }
+  },
+
+  onPickerChange(e) {
+    const key = e.currentTarget.dataset.key;
+    const modal = this.data.modal;
+    if (!modal) return;
+    const idx = modal.fields.findIndex(fd => fd.key === key);
+    if (idx < 0) return;
+    const field = modal.fields[idx];
+    const patch = {};
+    if (field.kind === 'select') {
+      const n = Number(e.detail.value);
+      const opt = field.options[n] || field.options[0];
+      patch[`modal.fields[${idx}].value`] = opt.value;
+      patch[`modal.fields[${idx}].display`] = opt.label;
+      patch[`modal.fields[${idx}].index`] = n;
+      patch[`modal.values.${key}`] = opt.value;
+    } else if (field.kind === 'date') {
+      const v = e.detail.value;
+      patch[`modal.fields[${idx}].value`] = v;
+      patch[`modal.fields[${idx}].display`] = v || '不限';
+      patch[`modal.fields[${idx}].pickerValue`] = v || field.pickerValue;
+      patch[`modal.values.${key}`] = v;
+    }
+    this.setData(patch);
+  },
+
+  onClearDate(e) {
+    const key = e.currentTarget.dataset.key;
+    const modal = this.data.modal;
+    if (!modal) return;
+    const idx = modal.fields.findIndex(fd => fd.key === key);
+    if (idx < 0) return;
+    const patch = {};
+    patch[`modal.fields[${idx}].value`] = '';
+    patch[`modal.fields[${idx}].display`] = '不限';
+    patch[`modal.values.${key}`] = '';
+    this.setData(patch);
+  },
+
+  onSaveModal() {
+    const modal = this.data.modal;
+    if (!modal) return;
+    if (modal.kind !== 'form') { this.closeModal(); return; }
+    const vals = {};
+    (modal.fields || []).forEach(fd => { vals[fd.key] = modal.values[fd.key]; });
+    const res = this.modalOnSave ? this.modalOnSave(vals) : undefined;
+    if (res !== false) this.closeModal();
+  },
+
+  /* ---------------- 设置卡片 ---------------- */
+  ensureSettingsDraft(m) {
+    if (!this.settingsDraft || this.settingsDraft._mid !== m.id) {
+      this.settingsDraft = {
+        _mid: m.id,
+        name: m.name || '',
+        principal: String(num(m.principal)),
+        annualRate: pct(m.annualRate),
+        termYears: String(num(m.termYears)),
+        startYM: m.startYM || CUR_YM,
+        method: m.method === 'equal' ? 'equal' : 'annuity',
+      };
+    }
+  },
+
+  settingsVM() {
+    const d = this.settingsDraft;
+    const idx = d.method === 'equal' ? 1 : 0;
+    return {
+      name: d.name,
+      principal: d.principal,
+      annualRate: d.annualRate,
+      termYears: d.termYears,
+      startYM: d.startYM,
+      methodIndex: idx,
+      methodLabel: METHOD_OPTIONS[idx].label,
+    };
+  },
+
+  onSettingsInput(e) {
+    if (!this.settingsDraft) return;
+    this.settingsDraft[e.currentTarget.dataset.key] = e.detail.value;
+  },
+
+  onSettingsMonthPicker(e) {
+    if (!this.settingsDraft) return;
+    const v = e.detail.value;
+    this.settingsDraft.startYM = v;
+    this.setData({ 'mortgage.settings.startYM': v });
+  },
+
+  onSettingsMethodPicker(e) {
+    if (!this.settingsDraft) return;
+    const idx = Number(e.detail.value);
+    const opt = METHOD_OPTIONS[idx] || METHOD_OPTIONS[0];
+    this.settingsDraft.method = opt.value;
+    this.setData({
+      'mortgage.settings.methodIndex': idx,
+      'mortgage.settings.methodLabel': opt.label,
+    });
+  },
+
+  /* ---------------- 渲染 ---------------- */
+  currentMortgage() {
+    const list = this.ledger.mortgages || [];
+    if (!list.length) return null;
+    let m = list.find(x => x.id === this.ui.mortgageId);
+    if (!m) { m = list[0]; this.ui.mortgageId = m.id; }
+    return m;
+  },
+
+  render() {
+    const ui = this.ui;
+    const head = PAGE_HEADS[ui.tab] || PAGE_HEADS.overview;
+    const patch = {
+      tab: ui.tab,
+      pageTitle: head.title,
+      pageSub: head.sub,
+      curYM: CUR_YM,
+      banners: V.buildBanners(this.ledger),
+    };
+    if (ui.tab === 'overview') {
+      patch.overview = V.buildOverview(this.ledger);
+    } else if (ui.tab === 'mortgage') {
+      const m = this.currentMortgage();
+      let settings = null;
+      if (m && !ui.collapseSettings) {
+        this.ensureSettingsDraft(m);
+        settings = this.settingsVM();
+      }
+      patch.mortgage = V.buildMortgage(this.ledger, ui, m, settings);
+    } else if (ui.tab === 'cards') {
+      patch.cards = V.buildCards(this.ledger, ui);
+    } else {
+      patch.invest = V.buildInvest(this.ledger);
+    }
+    this.setData(patch);
+  },
+
+  onTab(e) {
+    const tab = e.currentTarget.dataset.tab;
+    if (!tab) return;
+    this.ui.tab = tab;
+    this.render();
+    if (tab === 'invest') this.autoRefreshInvest();
+  },
+
+  /* ---------------- 行情查询与刷新 ---------------- */
+  lookupInvQuote(forceName) {
+    const modal = this.data.modal;
+    if (!modal) return;
+    const values = modal.values || {};
+    const code = String(values.code || '').trim();
+    if (!code) { this.toast('请先填代码'); return; }
+    const inv = { type: values.type === 'stock' ? 'stock' : 'fund', code };
+    this.toast('正在查询 ' + code + '…');
+    Q.fetchQuote(inv).then(q => {
+      if (!this.data.modal || this.data.modal.kind !== 'form') return;
+      this.fillInvQuote(q, !!forceName);
+      this.toast('已带入 ' + (q.name || code) + ' · ¥' + fmtUnit(q.price) + (q.date ? ' · ' + q.date : ''));
+    }).catch(err => {
+      this.toast('查询失败：' + ((err && err.message) || '无数据') + '，请手动填写');
+    });
+  },
+
+  fillInvQuote(q, forceName) {
+    const modal = this.data.modal;
+    if (!modal) return;
+    const values = Object.assign({}, modal.values);
+    const fields = modal.fields.map(fd => {
+      const copy = Object.assign({}, fd);
+      if (fd.key === 'name' && q.name && (forceName || !String(values.name || '').trim())) {
+        values.name = q.name;
+        copy.value = q.name;
+        copy.display = q.name;
+      }
+      if (fd.key === 'price' && q.price > 0) {
+        values.price = String(q.price);
+        copy.value = values.price;
+        copy.display = values.price;
+      }
+      if (fd.key === 'prevPrice' && q.prev > 0) {
+        values.prevPrice = String(q.prev);
+        copy.value = values.prevPrice;
+        copy.display = values.prevPrice;
+      }
+      if (fd.key === 'priceDate' && q.date) {
+        values.priceDate = q.date;
+        copy.display = q.date;
+        copy.pickerValue = q.date;
+      }
+      if (fd.kind === 'input') copy.value = values[fd.key] != null ? values[fd.key] : '';
+      return copy;
+    });
+    this.setData({ modal: Object.assign({}, modal, { fields, values }) });
+  },
+
+  refreshOne(inv) {
+    return Q.fetchQuote(inv).then(q => {
+      inv.price = q.price;
+      if (q.date) inv.priceDate = q.date;
+      if (q.prev > 0) inv.prevPrice = q.prev;
+      return { ok: true, price: q.price, date: q.date };
+    }).catch(err => ({ ok: false, msg: (err && err.message) || '获取失败' }));
+  },
+
+  refreshInv(id) {
+    const inv = (this.ledger.investments || []).find(x => x.id === id);
+    if (!inv) return;
+    this.toast('正在获取行情…');
+    this.refreshOne(inv).then(r => {
+      if (r.ok) {
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已更新 ¥' + fmt(r.price) + (r.date ? ' · ' + r.date : ''));
+      } else {
+        this.toast('获取失败：' + r.msg + '，请手动更新');
+      }
+    });
+  },
+
+  refreshAllInv(silent) {
+    const list = this.ledger.investments || [];
+    if (!list.length) {
+      if (!silent) this.toast('还没有持仓');
+      return Promise.resolve();
+    }
+    if (!silent) this.toast('正在获取 ' + list.length + ' 只行情…');
+    return Promise.all(list.map(inv => this.refreshOne(inv))).then(results => {
+      const ok = results.filter(r => r.ok).length;
+      const fail = results.length - ok;
+      const firstFail = results.find(r => !r.ok);
+      if (ok) { this.markMine(); this.save(); }
+      this.render();
+      if (!silent) {
+        this.toast(fail
+          ? '已更新 ' + ok + ' 只，' + fail + ' 只失败：' + (firstFail ? firstFail.msg : '未知错误')
+          : '已更新 ' + ok + ' 只');
+      }
+    });
+  },
+
+  autoRefreshInvest() {
+    if (this.autoRefreshing || !(this.ledger.investments || []).length) return;
+    if (Date.now() - this.lastAutoRefreshAt < 30000) return;
+    this.lastAutoRefreshAt = Date.now();
+    this.autoRefreshing = true;
+    this.refreshAllInv(true).then(() => { this.autoRefreshing = false; });
+  },
+
+  /* ---------------- 备份导出 / 导入 ---------------- */
+  writeBackupFile(json, fileName, okMsg) {
+    const finish = msg => {
+      this.ledger.lastExport = Date.now();
+      this.ledger.remindLater = 0;
+      this.save();
+      this.closeModal();
+      this.render();
+      this.toast(msg || okMsg || '已导出');
+    };
+    const copyFallback = () => {
+      wx.setClipboardData({
+        data: json,
+        success: () => finish('备份内容已复制到剪贴板'),
+        fail: () => this.toast('导出失败'),
+      });
+    };
+    try {
+      const fs = wx.getFileSystemManager();
+      const filePath = `${wx.env.USER_DATA_PATH}/${fileName}`;
+      fs.writeFileSync(filePath, json, 'utf8');
+      if (typeof wx.shareFileMessage === 'function') {
+        wx.shareFileMessage({
+          filePath,
+          fileName,
+          success: () => finish(okMsg),
+          fail: err => {
+            if (err && /cancel/i.test(String(err.errMsg || ''))) return;
+            copyFallback();
+          },
+        });
+      } else {
+        copyFallback();
+      }
+    } catch (e) {
+      copyFallback();
+    }
+  },
+
+  exportJson() {
+    const json = JSON.stringify(this.ledger, null, 2);
+    this.writeBackupFile(json, '家有账簿备份-' + CUR_YM + '.json', '已导出');
+  },
+
+  exportEncrypted() {
+    wx.showModal({
+      title: '导出加密备份',
+      editable: true,
+      placeholderText: '设置备份密码（至少 6 位）',
+      confirmText: '加密导出',
+      confirmColor: '#1B2B4A',
+      success: res => {
+        if (!res.confirm) return;
+        const pwd = String(res.content || '');
+        if (pwd.length < 6) { this.toast('密码至少 6 位'); return; }
+        this.toast('正在加密备份…');
+        setTimeout(() => {
+          let text;
+          try {
+            text = S.encryptBackup(JSON.stringify(this.ledger), pwd);
+          } catch (e) {
+            this.toast('加密失败：' + ((e && e.message) || '未知错误'));
+            return;
+          }
+          this.writeBackupFile(text, '家有账簿加密备份-' + CUR_YM + '.qdbak', '已导出加密备份');
+        }, 30);
+      },
+    });
+  },
+
+  importJson() {
+    if (typeof wx.chooseMessageFile !== 'function') {
+      this.toast('当前微信版本不支持选择文件，请用剪贴板导入');
+      return;
+    }
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['json', 'qdbak'],
+      success: res => {
+        const file = res.tempFiles && res.tempFiles[0];
+        if (!file) return;
+        try {
+          const content = wx.getFileSystemManager().readFileSync(file.path, 'utf8');
+          this.handleImportText(content);
+        } catch (e) {
+          this.toast('文件读取失败');
+        }
+      },
+    });
+  },
+
+  importClipboard() {
+    wx.getClipboardData({
+      success: res => this.handleImportText(res.data),
+    });
+  },
+
+  // 统一入口：普通 JSON 备份 / 密码加密备份
+  handleImportText(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(text == null ? '' : text).trim());
+    } catch (e) {
+      this.toast('文件格式不正确');
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      this.toast('文件格式不正确');
+      return;
+    }
+    if (S.isEncryptedBackup(parsed)) {
+      this.decryptBackupFlow(parsed);
+      return;
+    }
+    this.confirmImport(parsed);
+  },
+
+  decryptBackupFlow(payload) {
+    wx.showModal({
+      title: '导入加密备份',
+      editable: true,
+      placeholderText: '输入备份密码',
+      confirmText: '解密',
+      confirmColor: '#1B2B4A',
+      success: res => {
+        if (!res.confirm) return;
+        const pwd = String(res.content || '');
+        if (!pwd) { this.toast('请输入密码'); return; }
+        this.toast('正在解密…');
+        setTimeout(() => {
+          try {
+            const text = S.decryptBackup(payload, pwd);
+            const d = JSON.parse(text);
+            if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('备份内容格式不正确');
+            this.confirmImport(d);
+          } catch (e) {
+            this.toast((e && e.message) || '密码错误或文件损坏');
+          }
+        }, 30);
+      },
+    });
+  },
+
+  confirmImport(d) {
+    const n = arr => (Array.isArray(arr) ? arr.length : 0);
+    const summary = `房贷 ${n(d.mortgages)} 套 · 银行卡 ${n(d.cards)} 张 · 持仓 ${n(d.investments)} 条`;
+    const currentCount = n(this.ledger.mortgages) + n(this.ledger.cards) + n(this.ledger.investments);
+    this.confirmModal(
+      `将导入：${summary}。${currentCount > 0 ? '当前数据会先自动存入本机快照，可在「设置与数据 → 恢复上次快照」找回。' : ''}`,
+      () => this.applyImport(d)
+    );
+  },
+
+  applyImport(d) {
+    try {
+      const copy = JSON.parse(JSON.stringify(d));
+      E.normalizeDataShape(copy);
+      this.pushSnapshot('导入前');
+      this.ledger = copy;
+      this.ui.mortgageId = null;
+      this.settingsDraft = null;
+      this.save();
+      this.closeModal();
+      this.render();
+      this.toast('导入成功，原数据已存快照');
+    } catch (e) {
+      this.toast('文件格式不正确');
+    }
+  },
+
+  /* ---------------- 交互总入口 ---------------- */
+  onAction(e) {
+    const ds = e.currentTarget.dataset || {};
+    const a = ds.action;
+    const id = ds.id;
+    const fid = ds.fid;
+    if (!a) return;
+    const data = this.ledger;
+    const ui = this.ui;
+
+    if (a === 'close-modal') { this.closeModal(); return; }
+    if (a === 'lookup-inv') { this.lookupInvQuote(true); return; }
+    if (a === 'toggle-schedule') { ui.showAll = !ui.showAll; this.render(); return; }
+    if (a === 'toggle-card-table') { ui.cardShowAll = !ui.cardShowAll; this.render(); return; }
+    if (a === 'toggle-settings') {
+      ui.collapseSettings = !ui.collapseSettings;
+      this.settingsDraft = null;
+      this.render();
+      return;
+    }
+    if (a === 'help') {
+      this.openModal({ kind: 'help', title: '计算规则说明', closeText: '知道了' });
+      return;
+    }
+    if (a === 'clear-all') {
+      this.confirmModal('确定清空所有数据？清空前会自动保留一份本机快照，可在「设置与数据 → 恢复上次快照」找回。', () => {
+        this.pushSnapshot('清空前');
+        this.ledger = { version: E.DATA_VERSION, demo: false, mortgages: [], cards: [], investments: [] };
+        ui.mortgageId = null;
+        this.settingsDraft = null;
+        this.save();
+        this.closeModal();
+        ui.tab = 'mortgage';
+        this.render();
+        this.toast('已清空');
+      });
+      return;
+    }
+    if (a === 'settings') {
+      const snaps = this.loadSnapshots();
+      const latest = snaps.length ? snaps[snaps.length - 1] : null;
+      this.openModal({
+        kind: 'settings',
+        title: '设置与数据',
+        closeText: '关闭',
+        note: '所有数据仅保存在本机小程序，不会上传。换手机或删除小程序前请先导出备份。导入、清空与删除前会自动留存本机快照；加密备份请牢记密码，忘记密码无法恢复。',
+        hasSnapshot: !!latest,
+        snapshotText: latest ? `最近快照：${F.fmtDateTime(latest.at)}（${latest.reason}）` : '',
+      });
+      return;
+    }
+    if (a === 'export-json') { this.exportJson(); return; }
+    if (a === 'export-encrypted') { this.exportEncrypted(); return; }
+    if (a === 'remind-later') {
+      this.ledger.remindLater = Date.now();
+      this.save();
+      this.render();
+      return;
+    }
+    if (a === 'import-json') { this.importJson(); return; }
+    if (a === 'import-clipboard') { this.importClipboard(); return; }
+    if (a === 'restore-snapshot') {
+      const snaps = this.loadSnapshots();
+      const latest = snaps.length ? snaps[snaps.length - 1] : null;
+      if (!latest) { this.toast('没有可恢复的快照'); return; }
+      this.confirmModal(`恢复 ${F.fmtDateTime(latest.at)} 的快照（${latest.reason}）？当前数据会先另存为快照。`, () => this.restoreLatestSnapshot());
+      return;
+    }
+    if (a === 'select-mortgage') {
+      ui.mortgageId = id;
+      ui.showAll = false;
+      ui.collapseSettings = true;
+      this.settingsDraft = null;
+      this.render();
+      return;
+    }
+
+    /* ---------- 房贷 ---------- */
+    if (a === 'add-mortgage') {
+      this.openModal({
+        title: '添加房贷',
+        fields: [
+          inputField('name', '贷款名称', '我的房贷'),
+          inputField('principal', '贷款总额（元）', '1000000', { numeric: true }),
+          inputField('annualRate', '初始年利率（%）', '3.1', { numeric: true }),
+          inputField('termYears', '贷款年限（年）', '30', { integer: true }),
+          dateField('startYM', '放款月份', CUR_YM, 'month'),
+          selectField('method', '还款方式', 'annuity', [
+            { value: 'annuity', label: '等额本息' },
+            { value: 'equal', label: '等额本金' },
+          ], { full: true }),
+        ],
+      }, v => {
+        if (dec(v.principal) <= 0 || num(v.termYears) <= 0) { this.toast('金额和年限需大于 0'); return false; }
+        const nm = {
+          id: uid(),
+          name: v.name || '我的房贷',
+          principal: dec(v.principal),
+          annualRate: normRate(dec(v.annualRate) / 100),
+          startYM: v.startYM || CUR_YM,
+          termYears: num(v.termYears),
+          method: v.method === 'equal' ? 'equal' : 'annuity',
+          events: [],
+        };
+        data.mortgages = data.mortgages || [];
+        data.mortgages.push(nm);
+        ui.mortgageId = nm.id;
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已添加，可继续添加下一套');
+        return true;
+      });
+      return;
+    }
+    if (a === 'save-mortgage') {
+      const m = this.currentMortgage();
+      const d = this.settingsDraft;
+      if (!m || !d) return;
+      if (dec(d.principal) <= 0 || num(d.termYears) <= 0) { this.toast('金额和年限需大于 0'); return; }
+      Object.assign(m, {
+        name: d.name || '我的房贷',
+        principal: dec(d.principal),
+        annualRate: normRate(dec(d.annualRate) / 100),
+        startYM: d.startYM || CUR_YM,
+        termYears: num(d.termYears),
+        method: d.method === 'equal' ? 'equal' : 'annuity',
+      });
+      this.settingsDraft = null;
+      this.markMine();
+      this.save();
+      this.render();
+      this.toast('已保存');
+      return;
+    }
+    if (a === 'del-mortgage') {
+      const m = this.currentMortgage();
+      if (!m) return;
+      this.confirmModal('确定删除「' + m.name + '」这套房贷？删除前会自动留存本机快照，可在「设置与数据」恢复。', () => {
+        this.pushSnapshot('删除房贷前');
+        data.mortgages = data.mortgages.filter(x => x.id !== m.id);
+        ui.mortgageId = data.mortgages.length ? data.mortgages[0].id : null;
+        this.settingsDraft = null;
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+    if (a === 'add-rate' || a === 'edit-rate') {
+      const m = this.currentMortgage();
+      if (!m) return;
+      const editing = a === 'edit-rate';
+      const old = editing ? m.events.find(x => x.id === id) : null;
+      if (editing && !old) return;
+      this.openModal({
+        title: (editing ? '编辑利率变更 · ' : '修改利率 · ') + m.name,
+        fields: [
+          dateField('ym', '生效月份', old ? old.ym : CUR_YM, 'month'),
+          inputField('rate', '新的年利率（%）', old ? pct(old.rate) : pct(m.annualRate), { numeric: true }),
+        ],
+        note: `生效月份可选过去的任意月份（2000 年以后）。从该月起按新利率重算月供，之前的还款记录保持不变。仅影响「${m.name}」这套房贷。`,
+      }, v => {
+        if (!v.ym) { this.toast('请选择生效月份'); return false; }
+        const item = { id: old ? old.id : uid(), type: 'rate', ym: v.ym, rate: normRate(dec(v.rate) / 100) };
+        if (old) m.events[m.events.indexOf(old)] = item;
+        else m.events.push(item);
+        m.events.sort((x, y) => x.ym.localeCompare(y.ym));
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(editing ? '已修改利率记录' : '利率已更新');
+        return true;
+      });
+      return;
+    }
+    if (a === 'add-prepay' || a === 'edit-prepay') {
+      const m = this.currentMortgage();
+      if (!m) return;
+      const editing = a === 'edit-prepay';
+      const old = editing ? m.events.find(x => x.id === id) : null;
+      if (editing && !old) return;
+      const s = E.mortgageStatus(m);
+      this.openModal({
+        title: (editing ? '编辑提前还款 · ' : '提前还款 · ') + m.name,
+        fields: [
+          dateField('ym', '还款月份', old ? old.ym : CUR_YM, 'month'),
+          inputField('amount', '提前还款金额（元）', old ? String(Math.round(old.amount)) : String(Math.round(Math.min(100000, s.remainPrincipal))), { numeric: true }),
+          selectField('mode', '还款方式', (!old || old.mode === 'shorten') ? 'shorten' : 'reduce', PREPAY_MODE_OPTIONS, { full: true }),
+        ],
+        note: `「${m.name}」当前剩余本金约 ¥${fmt0(s.remainPrincipal)}。提前还款按当月月初生效计算。`,
+      }, v => {
+        if (!v.ym) { this.toast('请选择还款月份'); return false; }
+        if (dec(v.amount) <= 0) { this.toast('金额需大于 0'); return false; }
+        const item = { id: old ? old.id : uid(), type: 'prepay', ym: v.ym, amount: dec(v.amount), mode: v.mode === 'reduce' ? 'reduce' : 'shorten' };
+        if (old) m.events[m.events.indexOf(old)] = item;
+        else m.events.push(item);
+        m.events.sort((x, y) => x.ym.localeCompare(y.ym));
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(editing ? '已修改提前还款' : '已记录提前还款');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-event') {
+      const m = this.currentMortgage();
+      if (!m) return;
+      this.pushSnapshot('删除房贷记录前');
+      m.events = m.events.filter(x => x.id !== id);
+      this.markMine();
+      this.save();
+      this.render();
+      this.toast('已删除记录');
+      return;
+    }
+
+    /* ---------- 银行卡 ---------- */
+    if (a === 'add-card' || a === 'edit-card') {
+      const card = a === 'edit-card' ? (data.cards.find(x => x.id === id) || {}) : {};
+      const editCur = a === 'edit-card' ? E.cardCurrent(data.cards.find(x => x.id === id) || card) : 0;
+      this.openModal({
+        title: a === 'edit-card' ? '编辑银行卡' : '添加银行卡',
+        fields: [
+          inputField('name', '账户名称', card.name || ''),
+          inputField('bank', '银行', card.bank || ''),
+          inputField('balance', '基准余额（元）', card.balance != null ? String(card.balance) : '0', { numeric: true }),
+          inputField('annualRate', '年利率（%）', card.annualRate != null ? pct(card.annualRate) : '0.2', { numeric: true }),
+        ],
+        note: `基准余额是开始记账时的金额。已设置的资金变动会自动累加到当前余额，不用手动改这里。${a === 'edit-card' ? `当前余额约 ¥${fmt0(editCur)}。` : ''}`,
+      }, v => {
+        const item = {
+          id: card.id || uid(),
+          name: v.name || '未命名账户',
+          bank: v.bank || '',
+          balance: dec(v.balance),
+          annualRate: normRate(dec(v.annualRate) / 100),
+          flows: card.flows || [],
+          rateEvents: card.rateEvents || [],
+        };
+        if (a === 'edit-card') {
+          const i = data.cards.findIndex(x => x.id === id);
+          if (i >= 0) data.cards[i] = item;
+        } else {
+          data.cards.push(item);
+        }
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已保存');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-card') {
+      this.confirmModal('确定删除这张银行卡？删除前会自动留存本机快照，可在「设置与数据」恢复。', () => {
+        this.pushSnapshot('删除银行卡前');
+        data.cards = data.cards.filter(x => x.id !== id);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+    if (a === 'add-flow' || a === 'edit-flow') {
+      const card = data.cards.find(x => x.id === id);
+      if (!card) return;
+      const old = a === 'edit-flow' ? (card.flows || []).find(x => x.id === fid) : null;
+      if (a === 'edit-flow' && !old) return;
+      const isOnce = old ? old.mode === 'once' : false;
+      const everyN = old ? num(old.everyN) || 1 : 1;
+      this.openModal({
+        title: old ? '编辑资金变动' : '添加资金变动',
+        fields: [
+          selectField('type', '类型', old && old.type === 'out' ? 'out' : 'in', FLOW_TYPE_OPTIONS, { full: true }),
+          inputField('amount', '金额（元）', old ? String(num(old.amount)) : '1000', { numeric: true }),
+          selectField('mode', '频率', isOnce ? 'once' : 'every', FLOW_MODE_OPTIONS, { full: true }),
+          inputField('everyN', '每隔几个月', String(everyN), { integer: true }),
+          dateField('startYM', '起始月份', old ? old.startYM : CUR_YM, 'month'),
+          dateField('endYM', '结束月份（可选）', old && old.endYM ? old.endYM : '', 'month', { allowEmpty: true }),
+        ],
+        note: '起始月份早于当前月的部分会自动累加到当前余额；结束月份留空表示一直持续。每月 1 日生效。',
+      }, v => {
+        if (dec(v.amount) <= 0) { this.toast('金额需大于 0'); return false; }
+        if (v.mode === 'every' && num(v.everyN) < 1) { this.toast('间隔需至少 1 个月'); return false; }
+        const item = {
+          id: old ? old.id : uid(),
+          type: v.type === 'out' ? 'out' : 'in',
+          amount: dec(v.amount),
+          mode: v.mode === 'once' ? 'once' : 'every',
+          everyN: v.mode === 'once' ? 1 : Math.max(1, Math.round(num(v.everyN))),
+          startYM: v.startYM || CUR_YM,
+          endYM: v.endYM || '',
+        };
+        card.flows = card.flows || [];
+        if (old) card.flows[card.flows.indexOf(old)] = item;
+        else card.flows.push(item);
+        card.flows.sort((x, y) => x.startYM.localeCompare(y.startYM));
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '已修改' : '已添加资金变动');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-flow') {
+      const card = data.cards.find(x => x.id === id);
+      if (!card) return;
+      this.pushSnapshot('删除资金变动前');
+      card.flows = (card.flows || []).filter(x => x.id !== fid);
+      this.markMine();
+      this.save();
+      this.render();
+      this.toast('已删除变动');
+      return;
+    }
+    if (a === 'add-card-rate' || a === 'edit-card-rate') {
+      const card = data.cards.find(x => x.id === id);
+      if (!card) return;
+      const old = a === 'edit-card-rate' ? (card.rateEvents || []).find(x => x.id === fid) : null;
+      if (a === 'edit-card-rate' && !old) return;
+      this.openModal({
+        title: '调整利率',
+        fields: [
+          dateField('ym', '生效月份', old ? old.ym : CUR_YM, 'month'),
+          inputField('rate', '新的年利率（%）', old ? pct(old.rate) : pct(E.rateAt(card, CUR_YM)), { numeric: true }),
+        ],
+        note: `从生效月份起按新利率计息，之前月份不受影响；历史利息会按新利率重新计算并影响当前余额。当前利率 ${pct(E.rateAt(card, CUR_YM))}%。`,
+      }, v => {
+        if (!v.ym) { this.toast('请选择生效月份'); return false; }
+        card.rateEvents = card.rateEvents || [];
+        const item = { id: old ? old.id : uid(), ym: v.ym, rate: normRate(dec(v.rate) / 100) };
+        if (old) card.rateEvents[card.rateEvents.indexOf(old)] = item;
+        else card.rateEvents.push(item);
+        card.rateEvents.sort((x, y) => x.ym.localeCompare(y.ym));
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '利率已修改' : '利率已调整');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-card-rate') {
+      const card = data.cards.find(x => x.id === id);
+      if (!card) return;
+      this.pushSnapshot('删除利率调整前');
+      card.rateEvents = (card.rateEvents || []).filter(x => x.id !== fid);
+      this.markMine();
+      this.save();
+      this.render();
+      this.toast('已删除利率调整');
+      return;
+    }
+
+    /* ---------- 投资买卖与流水 ---------- */
+    if (a === 'buy-inv' || a === 'sell-inv') {
+      const inv = (data.investments || []).find(x => x.id === id);
+      if (!inv) return;
+      const isBuy = a === 'buy-inv';
+      const cur = E.replayInv(inv);
+      this.openModal({
+        title: (isBuy ? '买入 · ' : '卖出 · ') + (inv.name || inv.code),
+        fields: [
+          dateField('ymd', '交易日期', TODAY, 'day'),
+          inputField('shares', '份额', isBuy ? '100' : fmtShares(Math.min(cur.shares, 100)), { numeric: true }),
+          inputField('price', '成交价（元）', String(num(inv.price) || 1), { numeric: true }),
+          inputField('fee', '手续费（元）', '0', { numeric: true }),
+          inputField('note', '备注（可选）', ''),
+        ],
+        note: `${isBuy ? '买入会按加权平均摊薄成本单价。' : '卖出按当前成本单价计算已实现盈亏，手续费从卖出所得中扣除。'}${isBuy ? '' : '当前可卖 ' + fmtShares(cur.shares) + ' 份，卖出超出部分按持有量截断。'}`,
+      }, v => {
+        if (!v.ymd) { this.toast('请选择日期'); return false; }
+        const sh = dec(v.shares), pr = dec(v.price), fee = dec(v.fee);
+        if (sh <= 0) { this.toast('份额需大于 0'); return false; }
+        if (pr <= 0) { this.toast('成交价需大于 0'); return false; }
+        inv.trades = inv.trades || [];
+        inv.trades.push({ id: uid(), type: isBuy ? 'buy' : 'sell', ymd: v.ymd, shares: sh, price: pr, fee, note: v.note || '' });
+        E.normalizeInvTrades(data);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(isBuy ? '已记录买入' : '已记录卖出');
+        return true;
+      });
+      return;
+    }
+    if (a === 'inv-trades') {
+      const inv = (data.investments || []).find(x => x.id === id);
+      if (!inv) return;
+      const r = E.replayInv(inv);
+      const list = inv.trades || [];
+      const trades = list.slice().sort((x, y) => String(x.ymd).localeCompare(String(y.ymd))).map(t => {
+        const amt = dec(t.shares) * dec(t.price);
+        return {
+          id: t.id,
+          tagText: t.type === 'buy' ? '买入' : '卖出',
+          tagClass: t.type === 'buy' ? '' : 'g',
+          sharesText: fmtShares(t.shares),
+          priceText: fmtUnit(t.price),
+          ymd: t.ymd,
+          amountText: fmt(amt),
+          feeText: dec(t.fee) ? ' · 费用 ¥' + fmt(t.fee) : '',
+          noteText: t.note ? ' · ' + t.note : '',
+        };
+      });
+      this.openModal({
+        kind: 'trades',
+        title: '交易流水 · ' + (inv.name || inv.code),
+        invId: inv.id,
+        trades,
+        closeText: '关闭',
+        note: `当前持仓 ${fmtShares(r.shares)} 份 · 成本单价 ¥${fmtUnit(r.costPrice)} · 累计已实现盈亏 ${signedFmt(r.realized)}。买卖流水按日期重算，编辑或删除后份额与成本自动更新。`,
+      });
+      return;
+    }
+    if (a === 'edit-trade' || a === 'del-trade') {
+      const inv = (data.investments || []).find(x => x.id === id);
+      if (!inv) return;
+      const t = (inv.trades || []).find(x => x.id === fid);
+      if (!t) return;
+      if (a === 'del-trade') {
+        this.confirmModal('确定删除这笔交易？份额与成本会自动重算；删除前会自动留存本机快照。', () => {
+          this.pushSnapshot('删除交易前');
+          inv.trades = inv.trades.filter(x => x.id !== fid);
+          this.markMine();
+          this.save();
+          this.render();
+          this.toast('交易已删除');
+        });
+        return;
+      }
+      const isBuy = t.type === 'buy';
+      this.openModal({
+        title: '编辑交易 · ' + (inv.name || inv.code),
+        fields: [
+          selectField('type', '类型', isBuy ? 'buy' : 'sell', TRADE_TYPE_OPTIONS, { full: true }),
+          dateField('ymd', '交易日期', t.ymd, 'day'),
+          inputField('shares', '份额', fmtShares(t.shares), { numeric: true }),
+          inputField('price', '成交价（元）', String(t.price), { numeric: true }),
+          inputField('fee', '手续费（元）', String(t.fee), { numeric: true }),
+          inputField('note', '备注（可选）', t.note || ''),
+        ],
+        note: '修改后按日期重放全部流水，份额与成本自动更新。',
+      }, v => {
+        if (!v.ymd) { this.toast('请选择日期'); return false; }
+        const sh = dec(v.shares), pr = dec(v.price);
+        if (sh <= 0 || pr <= 0) { this.toast('份额和成交价需大于 0'); return false; }
+        t.type = v.type === 'sell' ? 'sell' : 'buy';
+        t.ymd = v.ymd;
+        t.shares = sh;
+        t.price = pr;
+        t.fee = dec(v.fee);
+        t.note = v.note || '';
+        E.normalizeInvTrades(data);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('交易已修改');
+        return true;
+      });
+      return;
+    }
+
+    /* ---------- 投资持仓 ---------- */
+    if (a === 'add-inv' || a === 'edit-inv') {
+      const old = a === 'edit-inv' ? (data.investments || []).find(x => x.id === id) : null;
+      if (a === 'edit-inv' && !old) return;
+      const presetType = (ds.invtype === 'fund' || ds.invtype === 'stock') ? ds.invtype : 'fund';
+      const presetKind = ds.invkind === 'bond' ? 'bond' : 'equity';
+      const initType = old ? (old.type === 'stock' ? 'stock' : 'fund') : presetType;
+      const curKind = old ? (old.fundKind || 'equity') : presetKind;
+      this.openModal({
+        title: old ? '编辑持仓' : '添加持仓',
+        fields: [
+          selectField('type', '类型', initType, TYPE_OPTIONS, { full: true }),
+          selectField('fundKind', '基金类别（选基金时有效）', curKind, FUND_KIND_OPTIONS, { full: true }),
+          inputField('name', '名称', old ? old.name : ''),
+          inputField('code', '代码', old ? old.code : '', { withLookup: true, placeholder: '如 000001' }),
+          inputField('shares', '建仓份额 / 股数', old ? String(num(old.shares)) : '1000', { numeric: true }),
+          inputField('costPrice', '建仓成本单价（元）', old ? String(num(old.costPrice)) : '1', { numeric: true }),
+          inputField('price', '最新净值 / 现价（元）', old ? String(num(old.price)) : '1', { numeric: true }),
+          inputField('prevPrice', '昨收 / 昨日净值（可选）', old && old.prevPrice ? String(num(old.prevPrice)) : '', { numeric: true }),
+          dateField('priceDate', '净值日期', old && old.priceDate ? old.priceDate : TODAY, 'day'),
+          inputField('note', '备注（可选）', old ? old.note : ''),
+        ],
+        note: '建仓份额与成本单价是你的初始持仓；之后的买入/卖出请到持仓卡片上点「+ 买入」「− 卖出」记录，当前份额由流水自动算出。净值可联网自动刷新，账目数据不会上传。',
+      }, v => {
+        if (dec(v.shares) <= 0) { this.toast('份额需大于 0'); return false; }
+        const item = {
+          id: old ? old.id : uid(),
+          type: v.type === 'stock' ? 'stock' : 'fund',
+          fundKind: v.fundKind === 'bond' ? 'bond' : 'equity',
+          name: v.name || '未命名',
+          code: v.code || '',
+          shares: dec(v.shares),
+          costPrice: dec(v.costPrice),
+          price: dec(v.price),
+          prevPrice: dec(v.prevPrice) || (old ? dec(old.prevPrice) : 0),
+          priceDate: v.priceDate || TODAY,
+          note: v.note || '',
+          trades: old && Array.isArray(old.trades) ? old.trades : [],
+        };
+        data.investments = data.investments || [];
+        if (old) data.investments[data.investments.indexOf(old)] = item;
+        else data.investments.push(item);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast(old ? '已修改' : '已添加');
+        return true;
+      });
+      return;
+    }
+    if (a === 'update-inv-price') {
+      const inv = (data.investments || []).find(x => x.id === id);
+      if (!inv) return;
+      this.openModal({
+        title: '更新净值 · ' + (inv.name || inv.code),
+        fields: [
+          inputField('price', '最新净值 / 现价（元）', String(num(inv.price)), { numeric: true }),
+          inputField('prevPrice', '昨收 / 昨日净值（可选，算当日盈亏用）', inv.prevPrice ? String(num(inv.prevPrice)) : '', { numeric: true }),
+          dateField('priceDate', '净值日期', inv.priceDate || TODAY, 'day'),
+        ],
+        note: '填入你查到的最新净值或股价。成本与份额不变，盈亏会按新价格重算。填了昨收/昨日净值才会显示当日盈亏（自动刷新会自动带出）。',
+      }, v => {
+        inv.price = dec(v.price);
+        inv.priceDate = v.priceDate || TODAY;
+        if (dec(v.prevPrice) > 0) inv.prevPrice = dec(v.prevPrice);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('净值已更新');
+        return true;
+      });
+      return;
+    }
+    if (a === 'del-inv') {
+      this.confirmModal('确定删除这条持仓？删除前会自动留存本机快照，可在「设置与数据」恢复。', () => {
+        this.pushSnapshot('删除持仓前');
+        data.investments = (data.investments || []).filter(x => x.id !== id);
+        this.markMine();
+        this.save();
+        this.render();
+        this.toast('已删除');
+      });
+      return;
+    }
+    if (a === 'refresh-inv') { this.refreshInv(id); return; }
+    if (a === 'refresh-all-inv') { this.refreshAllInv(false); return; }
+  },
+});

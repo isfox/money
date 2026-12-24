@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "家有账簿",
+    "navigationBarBackgroundColor": "#F4F1E9",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F4F1E9",
+    "backgroundTextStyle": "dark"
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}

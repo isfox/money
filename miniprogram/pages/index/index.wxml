@@ -1,0 +1,665 @@
+<template name="banners">
+  <view class="banner" wx:if="{{demo}}">
+    <text class="banner-text">当前为示例数据，可清空后录入自己的房贷与银行卡</text>
+    <view class="btn sm line" bindtap="onAction" data-action="clear-all">清空</view>
+  </view>
+  <view class="banner info" wx:if="{{backup}}">
+    <text class="banner-text">{{backupText}}</text>
+    <view class="banner-actions">
+      <view class="btn sm primary" bindtap="onAction" data-action="export-json">导出</view>
+      <view class="btn sm line" bindtap="onAction" data-action="remind-later">稍后</view>
+    </view>
+  </view>
+</template>
+
+<template name="invCard">
+  <view class="inv-block">
+    <view class="inv-top">
+      <view class="inv-main">
+        <view class="inv-name-row">
+          <text class="inv-name">{{item.name}}</text>
+          <text class="tag {{item.tagClass}}">{{item.tagText}}</text>
+        </view>
+        <view class="inv-sub">{{item.code}} · {{item.sharesText}} 份 · 成本 ¥{{item.costPriceText}}</view>
+      </view>
+      <view class="inv-right">
+        <view class="inv-value">¥{{item.value}}</view>
+        <view class="inv-pnl" style="color:{{item.floatColor}}"><text>{{item.floatText}}</text><text class="inv-rate">{{item.rateText}}</text></view>
+      </view>
+    </view>
+
+    <view class="inv-pills">
+      <text wx:if="{{item.stale}}" class="pill muted">今日净值未出 · 未计入当日盈亏</text>
+      <text wx:elif="{{item.hasDay}}" class="pill" style="color:{{item.dayColor}}"><text class="pill-k">{{item.dayLabel}}</text><text>{{item.dayProfitText}}</text><text class="pill-x">{{item.dayRateText}}</text></text>
+      <text wx:else class="pill muted">{{item.dayLabel}} — · 刷新后显示</text>
+      <text wx:if="{{item.hasBreakeven}}" class="pill warm">回本还需 +{{item.breakevenText}}%</text>
+      <text wx:if="{{item.hasRealized}}" class="pill" style="color:{{item.realizedColor}}">已实现 {{item.realizedText}}</text>
+    </view>
+
+    <view class="inv-quote">{{item.metaText}}</view>
+
+    <view class="inv-ops">
+      <view class="op-row">
+        <view class="op-pill solid" bindtap="onAction" data-action="buy-inv" data-id="{{item.id}}">＋ 买入</view>
+        <view class="op-pill solid" bindtap="onAction" data-action="sell-inv" data-id="{{item.id}}">− 卖出</view>
+        <view class="op-pill" bindtap="onAction" data-action="inv-trades" data-id="{{item.id}}">{{item.tradesLabel}}</view>
+      </view>
+      <view class="op-row quiet-row">
+        <view class="op-pill ghost" bindtap="onAction" data-action="refresh-inv" data-id="{{item.id}}">↻ 刷新</view>
+        <view class="op-pill ghost" bindtap="onAction" data-action="update-inv-price" data-id="{{item.id}}">手动填</view>
+        <view class="op-pill ghost" bindtap="onAction" data-action="edit-inv" data-id="{{item.id}}">编辑</view>
+        <view class="op-pill ghost danger" bindtap="onAction" data-action="del-inv" data-id="{{item.id}}">删除</view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<view class="page">
+  <!-- ==================== 顶部标题 ==================== -->
+  <view class="masthead">
+    <view class="brand">
+      <view class="logo"><text class="logo-tx">账</text></view>
+      <view class="brand-text">
+        <view class="page-title">{{pageTitle}}</view>
+        <view class="page-sub">{{pageSub}}</view>
+      </view>
+    </view>
+    <view class="icon-btn" bindtap="onAction" data-action="settings">
+      <image class="icon-img" src="/assets/icons/sliders.png" mode="aspectFit" />
+    </view>
+  </view>
+
+  <template is="banners" data="{{demo: banners.demo, backup: banners.backup, backupText: banners.backupText}}" />
+
+  <!-- ==================== 总览 ==================== -->
+  <block wx:if="{{tab === 'overview'}}">
+    <view class="hero hero-overview">
+      <view class="hero-glow"></view>
+      <view class="hero-ring"></view>
+      <view class="hero-top">
+        <text class="hero-eyebrow">净资产 · NET WORTH</text>
+        <text class="hero-badge">核算月份 {{curYM}}</text>
+      </view>
+      <view class="hero-amount">
+        <text class="cur">{{overview.netSign}}¥</text><text class="num">{{overview.netAbs}}</text>
+      </view>
+      <view class="hero-desc">{{overview.netFormula}}</view>
+      <view class="hero-split">
+        <view class="split-item">
+          <view class="k"><text class="split-dot asset"></text>总资产（存款 + 投资）</view>
+          <view class="v">¥{{overview.totalAssets}}</view>
+        </view>
+        <view class="split-item">
+          <view class="k"><text class="split-dot debt"></text>房贷剩余本金</view>
+          <view class="v">¥{{overview.remainPrincipal}}</view>
+        </view>
+      </view>
+      <block wx:if="{{overview.hasBreakdown}}">
+        <view class="hero-bar"><view class="hero-bar-fill" style="width:{{overview.assetPct}}%"></view></view>
+        <view class="hero-bar-legend">
+          <text>资产占比 {{overview.assetPct}}%</text>
+          <text>负债占比 {{overview.debtPct}}%</text>
+        </view>
+      </block>
+    </view>
+
+    <view class="stat-strip">
+      <view class="stat-strip-main">
+        <view class="strip-item">
+          <view class="k">每月房贷支出</view>
+          <view class="v">¥{{overview.monthlyCost}}</view>
+        </view>
+        <view class="strip-divider"></view>
+        <view class="strip-item">
+          <view class="k">每月存款利息</view>
+          <view class="v">¥{{overview.monthlyIncome}}</view>
+        </view>
+      </view>
+      <view class="stat-strip-foot">
+        <text>月度净现金流（月息 + 计划存取月均 − 月供）</text>
+        <text class="foot-val" style="color:{{overview.monthlyNetColor}}">{{overview.monthlyNetText}}</text>
+      </view>
+      <view class="stat-strip-foot" wx:if="{{overview.hasPlanFlow}}">
+        <text>银行卡计划存取 · 月均</text>
+        <text class="foot-val">{{overview.monthlyPlanNetText}}</text>
+      </view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">资金速览</text><text class="sec-sub">{{overview.cardCount}} 个账户</text></view>
+      <view class="sec-link" bindtap="onTab" data-tab="cards">管理 <text class="arrow">→</text></view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{overview.cardRows.length}}">
+        <view class="lrow" wx:for="{{overview.cardRows}}" wx:key="id" bindtap="onTab" data-tab="cards">
+          <view class="avatar">{{item.initial}}</view>
+          <view class="lrow-main">
+            <view class="lrow-title">{{item.name}}</view>
+            <view class="lrow-sub">{{item.bank}} · {{item.desc}}</view>
+          </view>
+          <view class="lrow-right"><view class="money">¥{{item.balance}}</view></view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有银行卡，<text class="inline-link" bindtap="onTab" data-tab="cards">去添加 →</text></view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">投资速览</text></view>
+      <view class="sec-link" bindtap="onTab" data-tab="invest">管理 <text class="arrow">→</text></view>
+    </view>
+    <view class="card list-card">
+      <view class="lrow" wx:if="{{overview.invest.has}}" bindtap="onTab" data-tab="invest">
+        <view class="avatar ink">投</view>
+        <view class="lrow-main">
+          <view class="lrow-title">投资总市值</view>
+          <view class="lrow-sub">{{overview.invest.count}} 只 · 投入 ¥{{overview.invest.totalCost}}</view>
+        </view>
+        <view class="lrow-right">
+          <view class="money">¥{{overview.invest.totalValue}}</view>
+          <view class="lrow-right-sub" style="color:{{overview.invest.profitColor}}">{{overview.invest.profitText}} · {{overview.invest.rateText}}</view>
+        </view>
+      </view>
+      <view class="empty-inline" wx:else>还没有持仓，<text class="inline-link" bindtap="onTab" data-tab="invest">去添加 →</text></view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">房贷速览</text><text class="sec-sub">{{overview.mortgageCount}} 套</text></view>
+      <view class="sec-link" bindtap="onTab" data-tab="mortgage">明细 <text class="arrow">→</text></view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{overview.mortgageRows.length}}">
+        <view class="lrow" wx:for="{{overview.mortgageRows}}" wx:key="id" bindtap="onTab" data-tab="mortgage">
+          <view class="avatar warm">房</view>
+          <view class="lrow-main">
+            <view class="lrow-title">{{item.name}}</view>
+            <view class="lrow-sub">{{item.desc}}</view>
+          </view>
+          <view class="lrow-right">
+            <view class="money clay">¥{{item.remainTotal}}</view>
+            <view class="lrow-right-sub">待还本息</view>
+          </view>
+        </view>
+        <view class="lrow total-row">
+          <view class="lrow-main"><view class="lrow-title">合计待还</view><view class="lrow-sub">{{overview.mortgageCount}} 套房贷 · 本金 + 未来利息</view></view>
+          <view class="lrow-right"><view class="money clay">¥{{overview.mortgageTotal}}</view></view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有房贷，<text class="inline-link" bindtap="onTab" data-tab="mortgage">去添加 →</text></view>
+    </view>
+    <view class="footer-note">数据仅保存在本机小程序 · 离线可用</view>
+  </block>
+
+  <!-- ==================== 房贷 ==================== -->
+  <block wx:elif="{{tab === 'mortgage'}}">
+    <block wx:if="{{!mortgage.has}}">
+      <view class="card empty">
+        <view class="empty-stamp">房</view>
+        <view class="empty-title">还没有房贷</view>
+        <view class="empty-desc">添加后可自动计算月供、剩余本金与利息，支持多套分别管理</view>
+        <view class="btn primary" bindtap="onAction" data-action="add-mortgage">＋ 添加房贷</view>
+      </view>
+    </block>
+    <block wx:else>
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">我的房贷</text><text class="sec-sub">{{mortgage.count}} 套</text></view>
+        <view class="sec-link" bindtap="onAction" data-action="add-mortgage">＋ 添加房贷</view>
+      </view>
+      <scroll-view class="chip-scroll" scroll-x="true">
+        <view class="chip-row">
+          <view class="m-chip {{item.isCurrent ? 'on' : ''}}" wx:for="{{mortgage.list}}" wx:key="id" bindtap="onAction" data-action="select-mortgage" data-id="{{item.id}}">
+            <view class="m-chip-name">{{item.name}}</view>
+            <view class="m-chip-sub">{{item.ratePct}}% · {{item.methodShort}}</view>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="total-strip" wx:if="{{mortgage.showGrandTotal}}">
+        <view class="total-strip-l">
+          <text class="total-strip-k">全部房贷合计待还</text>
+          <text class="total-strip-s">月供合计 ¥{{mortgage.grandNextPay}}</text>
+        </view>
+        <text class="total-strip-v">¥{{mortgage.grandRemainTotal}}</text>
+      </view>
+
+      <view class="hero hero-mortgage">
+        <view class="hero-glow"></view>
+        <view class="hero-ring"></view>
+        <view class="hero-top">
+          <text class="hero-eyebrow">{{mortgage.current.name}} · 待还总额</text>
+          <text class="hero-badge">{{mortgage.current.methodName}}</text>
+        </view>
+        <view class="hero-amount">
+          <text class="cur">¥</text><text class="num">{{mortgage.current.remainTotal}}</text>
+        </view>
+        <view class="hero-desc">{{mortgage.current.ratePct}}% 起 · 剩余 {{mortgage.current.monthsLeft}} 期</view>
+        <view class="hero-split">
+          <view class="split-item">
+            <view class="k">剩余本金</view>
+            <view class="v">¥{{mortgage.current.remainPrincipal}}</view>
+          </view>
+          <view class="split-item">
+            <view class="k">未来利息</view>
+            <view class="v">¥{{mortgage.current.futureInterest}}</view>
+          </view>
+        </view>
+        <view class="hero-progress">
+          <view class="hero-progress-head">
+            <text>已还本金进度</text>
+            <text>{{mortgage.current.progressPct}}%</text>
+          </view>
+          <view class="hero-bar"><view class="hero-bar-fill" style="width:{{mortgage.current.progressWidth}}"></view></view>
+        </view>
+      </view>
+
+      <view class="tile-grid">
+        <view class="tile"><view class="k">下期月供</view><view class="v">¥{{mortgage.current.nextPay}}</view></view>
+        <view class="tile"><view class="k">剩余期数</view><view class="v">{{mortgage.current.monthsLeft}}<text class="unit"> 期</text></view></view>
+        <view class="tile"><view class="k">已还利息</view><view class="v">¥{{mortgage.current.paidInterest}}</view></view>
+        <view class="tile"><view class="k">累计提前还款</view><view class="v clay">¥{{mortgage.current.paidPrepay}}</view></view>
+      </view>
+
+      <view class="actions">
+        <view class="act-btn" bindtap="onAction" data-action="add-rate">
+          <view class="act-ic">％</view>
+          <view class="act-main"><view class="act-t">修改利率</view><view class="act-s">指定月份起重算月供</view></view>
+        </view>
+        <view class="act-btn" bindtap="onAction" data-action="add-prepay">
+          <view class="act-ic">↘</view>
+          <view class="act-main"><view class="act-t">提前还款</view><view class="act-s">缩短年限 / 减少月供</view></view>
+        </view>
+      </view>
+
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">利率 / 提前还款记录</text><text class="sec-sub">{{mortgage.events.length}} 条</text></view>
+        <view class="sec-link" bindtap="onAction" data-action="help">计算说明</view>
+      </view>
+      <view class="card list-card">
+        <block wx:if="{{mortgage.events.length}}">
+          <view class="event-item" wx:for="{{mortgage.events}}" wx:key="id">
+            <view class="event-rail">
+              <view class="event-ico {{item.type}}">{{item.icon}}</view>
+              <view class="event-line" wx:if="{{!item.isLast}}"></view>
+            </view>
+            <view class="event-main">
+              <view class="event-head"><text class="event-title">{{item.title}}</text><text class="tag {{item.tagClass}}">{{item.tagText}}</text></view>
+              <view class="event-desc">{{item.desc}}</view>
+            </view>
+            <view class="event-ops">
+              <view class="icon-btn sm text" catchtap="onAction" data-action="edit-{{item.type}}" data-id="{{item.id}}">改</view>
+              <view class="icon-btn sm text danger" catchtap="onAction" data-action="del-event" data-id="{{item.id}}">删</view>
+            </view>
+          </view>
+        </block>
+        <view class="empty-inline" wx:else>暂无记录。修改利率或提前还款后，从指定月份起自动重新计算后续月供。</view>
+      </view>
+
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">摊还明细</text><text class="sec-sub">共 {{mortgage.futureCount}} 期待还</text></view>
+        <view class="sec-link" bindtap="onAction" data-action="toggle-schedule">{{mortgage.showAll ? '仅看未来 12 期' : '查看全部'}}</view>
+      </view>
+      <view class="card ledger-card">
+        <view class="ledger-row {{item.rowClass}}" wx:for="{{mortgage.schedule}}" wx:key="idx">
+          <view class="lr-top">
+            <view class="lr-month"><text class="lr-ym">{{item.ym}}</text><text class="mini" wx:if="{{item.note}}">{{item.note}}</text></view>
+            <view class="lr-main"><text class="lr-k">月供</text><text class="lr-v">¥{{item.pay}}</text></view>
+          </view>
+          <view class="lr-grid">
+            <view class="lr-cell"><text class="lr-k">本金</text><text class="lr-sv">{{item.principal}}</text></view>
+            <view class="lr-cell"><text class="lr-k">利息</text><text class="lr-sv">{{item.interest}}</text></view>
+            <view class="lr-cell last"><text class="lr-k">剩余本金</text><text class="lr-sv">{{item.remaining}}</text></view>
+          </view>
+        </view>
+        <view class="table-more" wx:if="{{mortgage.showMoreNote}}" bindtap="onAction" data-action="toggle-schedule">共 {{mortgage.futureCount}} 期待还 · 点击展开全部</view>
+      </view>
+
+      <view class="sec-head">
+        <view class="sec-title-wrap"><text class="sec-title">贷款设置</text></view>
+        <view class="sec-link" bindtap="onAction" data-action="toggle-settings">{{mortgage.collapseSettings ? '展开修改' : '收起'}}</view>
+      </view>
+      <view class="card" wx:if="{{!mortgage.collapseSettings}}">
+        <view class="form-grid">
+          <view class="field full">
+            <view class="field-label">贷款名称</view>
+            <input class="input" value="{{mortgage.settings.name}}" data-key="name" bindinput="onSettingsInput" />
+          </view>
+          <view class="field">
+            <view class="field-label">贷款总额（元）</view>
+            <input class="input" type="digit" value="{{mortgage.settings.principal}}" data-key="principal" bindinput="onSettingsInput" />
+          </view>
+          <view class="field">
+            <view class="field-label">初始年利率（%）</view>
+            <input class="input" type="digit" value="{{mortgage.settings.annualRate}}" data-key="annualRate" bindinput="onSettingsInput" />
+          </view>
+          <view class="field">
+            <view class="field-label">贷款年限（年）</view>
+            <input class="input" type="number" value="{{mortgage.settings.termYears}}" data-key="termYears" bindinput="onSettingsInput" />
+          </view>
+          <view class="field">
+            <view class="field-label">放款月份</view>
+            <picker mode="date" fields="month" value="{{mortgage.settings.startYM}}" start="2000-01-01" end="{{maxDate}}" bindchange="onSettingsMonthPicker">
+              <view class="picker">{{mortgage.settings.startYM}}</view>
+            </picker>
+          </view>
+          <view class="field full">
+            <view class="field-label">还款方式</view>
+            <picker mode="selector" range="{{methodOptions}}" range-key="label" value="{{mortgage.settings.methodIndex}}" bindchange="onSettingsMethodPicker">
+              <view class="picker">{{mortgage.settings.methodLabel}}</view>
+            </picker>
+          </view>
+        </view>
+        <view class="hint">修改这里的参数会重新生成整张还款计划。若只想从某个月起改变利率，请用上方「修改利率」；若已发生提前还款，请用「提前还款」记录。</view>
+        <view class="settings-actions">
+          <view class="btn primary flex1" bindtap="onAction" data-action="save-mortgage">保存设置</view>
+          <view class="btn danger" bindtap="onAction" data-action="del-mortgage">删除房贷</view>
+        </view>
+      </view>
+      <view class="bottom-gap"></view>
+    </block>
+  </block>
+
+  <!-- ==================== 银行卡 ==================== -->
+  <block wx:elif="{{tab === 'cards'}}">
+    <view class="hero hero-cards">
+      <view class="hero-glow"></view>
+      <view class="hero-ring"></view>
+      <view class="hero-top">
+        <text class="hero-eyebrow">银行卡当前余额合计</text>
+        <text class="hero-badge">{{cards.cardCount}} 张卡</text>
+      </view>
+      <view class="hero-amount">
+        <text class="cur">¥</text><text class="num">{{cards.total}}</text>
+      </view>
+      <view class="hero-desc">利息每月计入本金 · 按月复利</view>
+      <view class="hero-split">
+        <view class="split-item"><view class="k">本月利息</view><view class="v">¥{{cards.monthly}}</view></view>
+        <view class="split-item"><view class="k">未来 12 月利息</view><view class="v">¥{{cards.futureInterest}}</view></view>
+      </view>
+    </view>
+
+    <view class="forecast-card">
+      <view class="fc-l">
+        <view class="fc-k">12 个月后预估余额</view>
+        <view class="fc-s">含存入 / 取出与利息复利，从下月起</view>
+      </view>
+      <view class="fc-v">¥{{cards.futureBalance}}</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">我的银行卡</text><text class="sec-sub">{{cards.cardCount}} 张</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-card">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{cards.cards.length}}">
+        <view class="bank-block" wx:for="{{cards.cards}}" wx:key="id" wx:for-item="card">
+          <view class="bank-head">
+            <view class="avatar">{{card.initial}}</view>
+            <view class="bank-main">
+              <view class="bank-name">{{card.name}}<text class="tag g">{{card.ratePct}}%</text></view>
+              <view class="bank-sub">{{card.bank}} · 月息 ¥{{card.monthlyInterest}}</view>
+            </view>
+            <view class="bank-right"><view class="money">¥{{card.current}}</view></view>
+          </view>
+          <view class="net-note" wx:if="{{card.thisNetShow}}" style="color:{{card.thisNetColor}}">{{card.thisNetText}}</view>
+          <view class="sub-list" wx:if="{{card.flows.length}}">
+            <view class="sub-head">资金变动计划</view>
+            <view class="sub-row" wx:for="{{card.flows}}" wx:for-item="f" wx:key="id">
+              <text class="sub-text">{{f.desc}}</text>
+              <view class="mini-op" catchtap="onAction" data-action="edit-flow" data-id="{{card.id}}" data-fid="{{f.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-flow" data-id="{{card.id}}" data-fid="{{f.id}}">删</view>
+            </view>
+          </view>
+          <view class="sub-list" wx:if="{{card.rates.length}}">
+            <view class="sub-head">利率调整记录</view>
+            <view class="sub-row" wx:for="{{card.rates}}" wx:for-item="r" wx:key="id">
+              <text class="sub-text">{{r.text}}</text>
+              <view class="mini-op" catchtap="onAction" data-action="edit-card-rate" data-id="{{card.id}}" data-fid="{{r.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-card-rate" data-id="{{card.id}}" data-fid="{{r.id}}">删</view>
+            </view>
+          </view>
+          <view class="op-row">
+            <view class="op-pill solid" bindtap="onAction" data-action="add-flow" data-id="{{card.id}}">＋ 资金变动</view>
+            <view class="op-pill solid" bindtap="onAction" data-action="add-card-rate" data-id="{{card.id}}">＋ 利率调整</view>
+            <view class="op-pill ghost" bindtap="onAction" data-action="edit-card" data-id="{{card.id}}">编辑</view>
+            <view class="op-pill ghost danger" bindtap="onAction" data-action="del-card" data-id="{{card.id}}">删除</view>
+          </view>
+          <view class="bank-est">12 个月后约 ¥{{card.finalBalance}}<text class="sep"> · </text>累计利息 ¥{{card.totalInterest}}</view>
+        </view>
+      </block>
+      <view class="empty-inline" wx:else>还没有银行卡，点击右上角「＋ 添加」。</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">未来 12 个月预估明细</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="toggle-card-table">{{cards.cardShowAll ? '收起' : '全部 12 月'}}</view>
+    </view>
+    <view class="card ledger-card">
+      <view class="ledger-row" wx:for="{{cards.tableRows}}" wx:key="ym">
+        <view class="lr-top">
+          <text class="lr-ym">{{item.ym}}</text>
+          <view class="lr-main"><text class="lr-k">月末余额</text><text class="lr-v">¥{{item.balance}}</text></view>
+        </view>
+        <view class="lr-grid">
+          <view class="lr-cell"><text class="lr-k">存入</text><text class="lr-sv" style="color:{{item.inflow === '—' ? '#B3AC9E' : '#2E7D5B'}}">{{item.inflow}}</text></view>
+          <view class="lr-cell"><text class="lr-k">取出</text><text class="lr-sv" style="color:{{item.outflow === '—' ? '#B3AC9E' : '#B4632F'}}">{{item.outflow}}</text></view>
+          <view class="lr-cell last"><text class="lr-k">利息</text><text class="lr-sv">{{item.interest}}</text></view>
+        </view>
+      </view>
+    </view>
+    <view class="info-note">利息为估算：每月按月初余额（含当月存/取）× 年利率 ÷ 12 计算，并滚入本金继续生息（复利）。利率调整从指定月份月初生效，之前月份不受影响。实际计息以银行公告为准。</view>
+  </block>
+
+  <!-- ==================== 投资 ==================== -->
+  <block wx:elif="{{tab === 'invest'}}">
+    <view class="hero hero-invest">
+      <view class="hero-glow"></view>
+      <view class="hero-ring"></view>
+      <view class="hero-top">
+        <text class="hero-eyebrow">投资持仓总市值</text>
+        <text class="hero-badge">{{invest.count}} 只持仓</text>
+      </view>
+      <view class="hero-amount">
+        <text class="cur">¥</text><text class="num">{{invest.totalValue}}</text>
+      </view>
+      <view class="hero-desc">可联网自动刷新净值 · 涨红跌绿</view>
+      <view class="hero-split">
+        <view class="split-item"><view class="k">持仓成本</view><view class="v">¥{{invest.totalCost}}</view></view>
+        <view class="split-item"><view class="k">总盈亏</view><view class="v" style="color:{{invest.totalProfitColor}}">{{invest.totalProfitText}}</view></view>
+      </view>
+    </view>
+
+    <view class="tile-grid">
+      <view class="tile">
+        <view class="k">当日盈亏{{invest.staleMark}}</view>
+        <view class="v" style="color:{{invest.totalDayColor}}">{{invest.totalDayText}}</view>
+        <view class="s">{{invest.totalDayRate}}</view>
+      </view>
+      <view class="tile">
+        <view class="k">持仓浮盈</view>
+        <view class="v" style="color:{{invest.totalFloatColor}}">{{invest.totalFloatText}}</view>
+      </view>
+      <view class="tile">
+        <view class="k">已实现盈亏</view>
+        <view class="v" style="color:{{invest.totalRealizedColor}}">{{invest.totalRealizedText}}</view>
+      </view>
+      <view class="tile">
+        <view class="k">总收益率</view>
+        <view class="v" style="color:{{invest.totalRateColor}}">{{invest.totalRateText}}</view>
+      </view>
+    </view>
+    <view class="callout" wx:if="{{invest.staleNote}}">{{invest.staleNote}}</view>
+
+    <view class="card list-card group-card">
+      <view class="grow" wx:for="{{invest.groups}}" wx:key="key">
+        <view class="grow-main">
+          <view class="grow-title">{{item.label}}<text class="count">{{item.count}} 只</text></view>
+          <view class="grow-sub">市值 ¥{{item.value}} · 当日 <text style="color:{{item.dayColor}}">{{item.dayText}}</text>{{item.staleNote}}</view>
+          <view class="grow-sub">浮盈 {{item.floatText}}{{item.realizedText}}</view>
+        </view>
+        <view class="grow-right"><view class="rate-chip" style="color:{{item.rateColor}}">{{item.rateText}}</view></view>
+      </view>
+    </view>
+
+    <view class="toolbar">
+      <text class="toolbar-title">持仓明细</text>
+      <view class="tool-btn" bindtap="onAction" data-action="refresh-all-inv">↻ 全部刷新</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">权益类基金</text><text class="sec-sub">{{invest.equity.count}} 只</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-inv" data-invtype="fund" data-invkind="equity">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{invest.items.equity.length}}">
+        <block wx:for="{{invest.items.equity}}" wx:key="id">
+          <template is="invCard" data="{{item: item}}" />
+        </block>
+      </block>
+      <view class="empty-inline" wx:else>还没有权益类基金，点右上角添加。</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">债券类基金</text><text class="sec-sub">{{invest.bond.count}} 只</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-inv" data-invtype="fund" data-invkind="bond">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{invest.items.bond.length}}">
+        <block wx:for="{{invest.items.bond}}" wx:key="id">
+          <template is="invCard" data="{{item: item}}" />
+        </block>
+      </block>
+      <view class="empty-inline" wx:else>还没有债券类基金，点右上角添加。</view>
+    </view>
+
+    <view class="sec-head">
+      <view class="sec-title-wrap"><text class="sec-title">股票</text><text class="sec-sub">{{invest.stock.count}} 只</text></view>
+      <view class="sec-link" bindtap="onAction" data-action="add-inv" data-invtype="stock">＋ 添加</view>
+    </view>
+    <view class="card list-card">
+      <block wx:if="{{invest.items.stock.length}}">
+        <block wx:for="{{invest.items.stock}}" wx:key="id">
+          <template is="invCard" data="{{item: item}}" />
+        </block>
+      </block>
+      <view class="empty-inline" wx:else>还没有股票持仓，点右上角添加。</view>
+    </view>
+
+    <view class="info-note">「↻ 刷新」从公开行情接口（腾讯）读取最新价，失败时可用「手动填」。股票为盘中实时价；基金为已公布单位净值，通常当天晚上才更新（QDII 更晚）。当日盈亏只统计净值日期为今天的基金和股票：基金今日净值未出时，其涨跌不计入当日盈亏，卡片与汇总都会标注「未计入」，晚间净值更新后再点刷新就会自动计入。基金按类别拆成权益类与债券类两个分组。接口为第三方公开服务，可能变更或临时失效。盈亏 = 份额 ×（现价 − 成本单价）；收益率 = 盈亏 ÷ 总投入。涨用红色、跌用绿色。</view>
+  </block>
+
+  <!-- ==================== 底部标签栏 ==================== -->
+  <view class="tabbar">
+    <view class="tabbar-inner">
+      <view class="tab-item {{tab === 'overview' ? 'on' : ''}}" bindtap="onTab" data-tab="overview">
+        <image class="tab-ic" src="{{tab === 'overview' ? '/assets/icons/tab-overview-on.png' : '/assets/icons/tab-overview.png'}}" mode="aspectFit" />
+        <text class="tab-tx">总览</text>
+      </view>
+      <view class="tab-item {{tab === 'mortgage' ? 'on' : ''}}" bindtap="onTab" data-tab="mortgage">
+        <image class="tab-ic" src="{{tab === 'mortgage' ? '/assets/icons/tab-mortgage-on.png' : '/assets/icons/tab-mortgage.png'}}" mode="aspectFit" />
+        <text class="tab-tx">房贷</text>
+      </view>
+      <view class="tab-item {{tab === 'cards' ? 'on' : ''}}" bindtap="onTab" data-tab="cards">
+        <image class="tab-ic" src="{{tab === 'cards' ? '/assets/icons/tab-cards-on.png' : '/assets/icons/tab-cards.png'}}" mode="aspectFit" />
+        <text class="tab-tx">银行卡</text>
+      </view>
+      <view class="tab-item {{tab === 'invest' ? 'on' : ''}}" bindtap="onTab" data-tab="invest">
+        <image class="tab-ic" src="{{tab === 'invest' ? '/assets/icons/tab-invest-on.png' : '/assets/icons/tab-invest.png'}}" mode="aspectFit" />
+        <text class="tab-tx">投资</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== 弹窗 ==================== -->
+  <view class="mask" wx:if="{{modal}}" bindtap="onMaskTap">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-grabber"></view>
+      <view class="sheet-head">
+        <view class="sheet-title">{{modal.title}}</view>
+        <view class="icon-btn sheet-close" bindtap="onAction" data-action="close-modal">✕</view>
+      </view>
+
+      <view class="sheet-body">
+        <block wx:if="{{modal.kind === 'form'}}">
+          <view class="form-grid">
+            <block wx:for="{{modal.fields}}" wx:key="key">
+              <view wx:if="{{!(item.key === 'everyN' && modal.values.mode === 'once')}}" class="field {{item.full ? 'full' : ''}}">
+                <view class="field-label">{{item.label}}</view>
+
+                <block wx:if="{{item.kind === 'input'}}">
+                  <view class="input-row" wx:if="{{item.withLookup}}">
+                    <input class="input flex1" type="{{item.type}}" value="{{item.value}}" placeholder="{{item.placeholder}}" data-key="{{item.key}}" bindinput="onFieldInput" />
+                    <view class="btn sm lookup-btn" bindtap="onAction" data-action="lookup-inv">查询</view>
+                  </view>
+                  <input wx:else class="input" type="{{item.type}}" value="{{item.value}}" placeholder="{{item.placeholder}}" data-key="{{item.key}}" bindinput="onFieldInput" />
+                </block>
+
+                <picker wx:elif="{{item.kind === 'select'}}" mode="selector" range="{{item.options}}" range-key="label" value="{{item.index}}" data-key="{{item.key}}" bindchange="onPickerChange">
+                  <view class="picker">{{item.display}}</view>
+                </picker>
+
+                <view wx:elif="{{item.kind === 'date'}}" class="date-row">
+                  <picker class="date-picker" mode="date" fields="{{item.fields}}" value="{{item.pickerValue}}" start="2000-01-01" end="{{modal.maxDate}}" data-key="{{item.key}}" bindchange="onPickerChange">
+                    <view class="picker">{{item.display}}</view>
+                  </picker>
+                  <view wx:if="{{item.allowEmpty}}" class="picker-clear" catchtap="onClearDate" data-key="{{item.key}}">不限</view>
+                </view>
+              </view>
+            </block>
+          </view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'settings'}}">
+          <view class="settings-buttons">
+            <view class="btn ghost full" bindtap="onAction" data-action="export-json">导出备份（JSON）</view>
+            <view class="btn ghost full" bindtap="onAction" data-action="export-encrypted">导出加密备份（密码保护）</view>
+            <view class="btn ghost full" bindtap="onAction" data-action="import-json">导入备份（聊天文件）</view>
+            <view class="btn ghost full" bindtap="onAction" data-action="import-clipboard">从剪贴板导入备份</view>
+            <block wx:if="{{modal.hasSnapshot}}">
+              <view class="btn ghost full" bindtap="onAction" data-action="restore-snapshot">恢复上次快照</view>
+              <view class="snap-note">{{modal.snapshotText}}</view>
+            </block>
+            <view class="btn danger full" bindtap="onAction" data-action="clear-all">清空所有数据</view>
+          </view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'help'}}">
+          <view class="help-text">
+            <view class="help-p bold">1. 修改利率</view>
+            <view class="help-p">填写生效月份后，从该月起按新利率、剩余本金和剩余期数重新计算月供；之前的还款计划保持不变。</view>
+            <view class="help-p bold">2. 提前还款</view>
+            <view class="help-p">在指定月份月初从剩余本金中扣除。</view>
+            <view class="help-p">· 缩短年限：月供基本不变，还款期数减少。</view>
+            <view class="help-p">· 减少月供：期数不变，月供重新计算降低。</view>
+            <view class="help-p bold">3. 待还总额</view>
+            <view class="help-p">当前剩余本金 + 之后所有月份产生的利息（含已记录的提前还款）。</view>
+            <view class="help-p bold">4. 计息简化</view>
+            <view class="help-p">按月计息，月利率 = 年利率 ÷ 12；提前还款与利率变更均在当月月初生效。</view>
+          </view>
+        </block>
+
+        <block wx:elif="{{modal.kind === 'trades'}}">
+          <view class="empty-inline" wx:if="{{!modal.trades.length}}">还没有交易流水，在持仓卡片上点「＋ 买入」或「− 卖出」添加。</view>
+          <view class="trade-item" wx:for="{{modal.trades}}" wx:key="id">
+            <view class="trade-top">
+              <view class="trade-main"><text class="tag {{item.tagClass}}">{{item.tagText}}</text><text class="trade-shares">{{item.sharesText}} 份</text><text class="trade-price">@ ¥{{item.priceText}}</text></view>
+              <text class="trade-date">{{item.ymd}}</text>
+            </view>
+            <view class="trade-sub">金额 ¥{{item.amountText}}{{item.feeText}}{{item.noteText}}</view>
+            <view class="trade-ops">
+              <view class="mini-op" catchtap="onAction" data-action="edit-trade" data-id="{{modal.invId}}" data-fid="{{item.id}}">改</view>
+              <view class="mini-op danger" catchtap="onAction" data-action="del-trade" data-id="{{modal.invId}}" data-fid="{{item.id}}">删</view>
+            </view>
+          </view>
+        </block>
+
+        <view class="hint" wx:if="{{modal.note}}">{{modal.note}}</view>
+      </view>
+
+      <view class="sheet-foot">
+        <view class="btn {{modal.showSave ? 'line' : 'primary'}} flex1" bindtap="onAction" data-action="close-modal">{{modal.closeText}}</view>
+        <view wx:if="{{modal.showSave}}" class="btn primary flex1" bindtap="onSaveModal">{{modal.saveText}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ==================== Toast ==================== -->
+  <view class="toast {{toast.show ? 'show' : ''}}">{{toast.msg}}</view>
+</view>
