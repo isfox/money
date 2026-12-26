@@ -15,16 +15,16 @@ function defaultData() {
     demo: true,
     members: [],
     mortgages: [{
-      id: uid(), name: '示例房贷', principal: 1000000, annualRate: 0.031, startYM: '2020-01', termYears: 30, method: 'annuity',
+      id: uid(), name: '示例房贷', principal: 2000000, annualRate: 0.031, startYM: '2020-01', termYears: 30, method: 'annuity',
       ownerId: '', payDay: 0,
       events: [
         { id: uid(), type: 'rate', ym: '2024-01', rate: 0.029 },
-        { id: uid(), type: 'prepay', ym: '2025-06', amount: 200000, mode: 'shorten' },
+        { id: uid(), type: 'prepay', ym: '2025-06', amount: 1200000, mode: 'shorten' },
       ],
     }],
     cards: [
-      { id: uid(), name: '日常活期', bank: '工商银行', balance: 52000, annualRate: 0.002, ownerId: '', flows: [], rateEvents: [] },
-      { id: uid(), name: '三年定期', bank: '建设银行', balance: 150000, annualRate: 0.0215, ownerId: '', flows: [], rateEvents: [] },
+      { id: uid(), name: '日常活期', bank: '工商银行', balance: 5200000, annualRate: 0.002, ownerId: '', flows: [], rateEvents: [] },
+      { id: uid(), name: '三年定期', bank: '建设银行', balance: 150000000, annualRate: 0.0215, ownerId: '', flows: [], rateEvents: [] },
     ],
     investments: [],
     assets: [],

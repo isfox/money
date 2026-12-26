@@ -18,6 +18,7 @@ miniprogram/
     ├── format.js             # 数字 / 日期 / 颜色格式化
     ├── engine.js             # 房贷、银行卡、投资计算引擎
     ├── batch.js              # CSV / 表格批量导入解析、校验与余额校准
+    ├── privacy.js            # 用户隐私授权查询、协议打开与授权事件监听
     ├── quotes.js             # 腾讯行情查询与解析
     └── views.js              # 生成 WXML 视图模型
 ```
@@ -145,6 +146,27 @@ https://qt.gtimg.cn/q=sh600519&r=...
   - 没有历史流水 / 利率事件的卡：直接更新基准余额，卡片当前余额立即等于填入值。
   - 已有历史流水的卡：不修改历史数据，而是在**当前月份**自动补一笔一次性「余额校准」存入或取出（计入当月余额与后续预估），使当前余额精确等于填入值；重复导入同一余额不会重复生成调整记录。该调整会显示在资金变动列表中，可像普通流水一样编辑或删除。
 
+## 隐私保护与授权
+
+小程序在以下场景使用微信隐私接口：
+
+| 微信隐私接口 | 对应能力 | 使用场景 |
+|---|---|---|
+| `wx.setClipboardData` / `wx.getClipboardData` | Clipboard / 读取你的剪切板 | 复制批量导入模板；备份导出失败时降级复制到剪贴板；从剪贴板导入备份 |
+| `wx.chooseMessageFile` | MessageFile / 收集你选中的文件 | 从聊天文件选择 `.csv` / `.txt` / `.tsv` 批量导入表格，或选择 `.json` / `.qdbak` 备份文件 |
+
+**上线前必须在小程序管理后台配置**：「设置 → 服务内容声明 → 用户隐私保护指引」，勾选并声明：
+
+- **读取你的剪切板**：用于复制批量导入模板、导出备份以及从剪贴板导入备份；
+- **收集你选中的文件**：用于从聊天会话选择文件导入交易表格或备份文件。
+
+说明：
+
+- 从 2023-10-17 起隐私功能默认启用，不配置 `__usePrivacyCheck__` 也会生效；未在后台声明的隐私接口会被平台禁用（常见报错 `errno 112` / `api scope is not declared in the privacy agreement`）。
+- 开发者工具提示「检测到以下隐私接口：Clipboard、MessageFile」是按**实际代码调用**扫描出来的清单，用于提醒你在后台补充声明；即使后台已声明，只要代码仍调用这些接口，扫描提示仍可能列出它们，这不代表运行报错。
+- 代码侧已在 `utils/privacy.js` 与 `pages/index/index.js` 中接入授权流程：调用隐私接口前通过 `wx.getPrivacySetting` 检查 `needAuthorization`，并注册 `wx.onNeedPrivacyAuthorization` 兜底；需要授权时弹出底部隐私弹窗，用户点击 `<button open-type="agreePrivacyAuthorization" id="agree-btn">` 后才继续执行原操作，弹窗内可点击协议名称通过 `wx.openPrivacyContract` 查看后台配置的隐私保护指引；拒绝则取消本次操作。基础库低于 2.32.3 时自动降级为直接调用。
+- 开发者工具验证方式：「清除模拟器缓存 → 清除授权数据」后重新编译，点击「复制模板」或「选择聊天文件」应弹出隐私授权弹窗；点「同意并继续」后原操作继续执行；点协议名称可打开隐私指引页面。
+
 ## 与网页版的对应关系
 
 - 页面：单页 `pages/index/index`，底部标签栏切换 总览 / 房贷 / 银行卡 / 投资 / 家底，弹窗使用自定义底部 sheet（表单、成员列表、设置等），确认框使用 `wx.showModal`。
@@ -159,6 +181,7 @@ https://qt.gtimg.cn/q=sh600519&r=...
 node --check miniprogram/pages/index/index.js
 node --check miniprogram/utils/engine.js
 node --check miniprogram/utils/format.js
+node --check miniprogram/utils/privacy.js
 node --check miniprogram/utils/quotes.js
 node --check miniprogram/utils/views.js
 ```

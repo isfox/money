@@ -5,6 +5,7 @@ const Q = require('../../utils/quotes.js');
 const V = require('../../utils/views.js');
 const S = require('../../utils/secure.js');
 const B = require('../../utils/batch.js');
+const P = require('../../utils/privacy.js');
 
 const {
   CUR_YM, TODAY, uid, num, dec, normRate,
@@ -141,6 +142,7 @@ Page({
     invest: {},
     extra: {},
     modal: null,
+    privacy: { show: false, contractName: P.DEFAULT_CONTRACT },
     toast: { show: false, msg: '' },
   },
 
@@ -153,6 +155,12 @@ Page({
     this.lastLookupCode = '';
     this.autoRefreshing = false;
     this.lastAutoRefreshAt = 0;
+    this._privacyPending = null;
+    this._privacyResolve = null;
+    P.watchNeedAuthorization((resolve, eventInfo) => {
+      this._privacyResolve = resolve;
+      this.showPrivacyDialog();
+    });
     this.render();
   },
 
@@ -304,6 +312,56 @@ Page({
   },
 
   noop() {},
+
+  /* ---------------- 用户隐私授权 ---------------- */
+  ensurePrivacy(action) {
+    if (typeof action !== 'function') return;
+    P.getSetting().then(res => {
+      if (res.needAuthorization) {
+        this._privacyPending = action;
+        this.showPrivacyDialog(res.privacyContractName);
+        return;
+      }
+      action();
+    });
+  },
+
+  showPrivacyDialog(contractName) {
+    const current = this.data.privacy || {};
+    this.setData({
+      privacy: {
+        show: true,
+        contractName: contractName || current.contractName || P.DEFAULT_CONTRACT,
+      },
+    });
+  },
+
+  onAgreePrivacy() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    if (resolve) {
+      try { resolve({ buttonId: 'agree-btn', event: 'agree' }); } catch (e) { /* 忽略平台回调异常 */ }
+    }
+    const pending = this._privacyPending;
+    this._privacyPending = null;
+    this.setData({ 'privacy.show': false });
+    if (typeof pending === 'function') pending();
+  },
+
+  onRejectPrivacy() {
+    const resolve = this._privacyResolve;
+    this._privacyResolve = null;
+    if (resolve) {
+      try { resolve({ event: 'disagree' }); } catch (e) { /* 忽略平台回调异常 */ }
+    }
+    this._privacyPending = null;
+    this.setData({ 'privacy.show': false });
+    this.toast('未同意隐私保护指引，已取消操作');
+  },
+
+  openPrivacyContract() {
+    P.openContract().catch(() => this.toast('暂时无法打开隐私指引，请稍后重试'));
+  },
 
   onFieldInput(e) {
     const key = e.currentTarget.dataset.key;
@@ -458,44 +516,55 @@ Page({
     const modal = this.data.modal;
     const kind = modal && modal.batchKind;
     if (!kind || !B.TEMPLATES[kind]) return;
-    wx.setClipboardData({
-      data: B.TEMPLATES[kind],
-      success: () => this.toast('模板已复制，粘贴到表格里填好再贴回来'),
-      fail: () => this.toast('复制失败'),
+    this.ensurePrivacy(() => {
+      wx.setClipboardData({
+        data: B.TEMPLATES[kind],
+        success: () => this.toast('模板已复制，粘贴到表格里填好再贴回来'),
+        fail: err => {
+          if (P.isPrivacyError(err)) return;
+          this.toast('复制失败');
+        },
+      });
     });
   },
 
   chooseBatchFile() {
     const modal = this.data.modal;
     const kind = modal && modal.batchKind ? modal.batchKind : 'trades';
-    if (typeof wx.chooseMessageFile !== 'function') {
-      this.toast('当前微信版本不支持选择文件，请复制表格内容粘贴');
-      return;
-    }
-    wx.chooseMessageFile({
-      count: 1,
-      type: 'file',
-      extension: ['csv', 'txt', 'tsv'],
-      success: res => {
-        const file = res.tempFiles && res.tempFiles[0];
-        if (!file) return;
-        let text = '';
-        try {
-          const fs = wx.getFileSystemManager();
+    this.ensurePrivacy(() => {
+      if (typeof wx.chooseMessageFile !== 'function') {
+        this.toast('当前微信版本不支持选择文件，请复制表格内容粘贴');
+        return;
+      }
+      wx.chooseMessageFile({
+        count: 1,
+        type: 'file',
+        extension: ['csv', 'txt', 'tsv'],
+        success: res => {
+          const file = res.tempFiles && res.tempFiles[0];
+          if (!file) return;
+          let text = '';
           try {
-            const buf = fs.readFileSync(file.path);
-            text = B.decodeBytes(buf);
+            const fs = wx.getFileSystemManager();
+            try {
+              const buf = fs.readFileSync(file.path);
+              text = B.decodeBytes(buf);
+            } catch (e) {
+              text = fs.readFileSync(file.path, 'utf8');
+            }
           } catch (e) {
-            text = fs.readFileSync(file.path, 'utf8');
+            this.toast('文件读取失败，请确认是 CSV / TXT');
+            return;
           }
-        } catch (e) {
-          this.toast('文件读取失败，请确认是 CSV / TXT');
-          return;
-        }
-        if (!text || !text.trim()) { this.toast('文件内容为空'); return; }
-        this.openBatchForm(kind, text);
-        this.previewBatch(kind, text);
-      },
+          if (!text || !text.trim()) { this.toast('文件内容为空'); return; }
+          this.openBatchForm(kind, text);
+          this.previewBatch(kind, text);
+        },
+        fail: err => {
+          if (P.isPrivacyError(err)) return;
+          this.toast('选择文件失败');
+        },
+      });
     });
   },
 
@@ -857,10 +926,15 @@ Page({
       this.toast(msg || okMsg || '已导出');
     };
     const copyFallback = () => {
-      wx.setClipboardData({
-        data: json,
-        success: () => finish('备份内容已复制到剪贴板'),
-        fail: () => this.toast('导出失败'),
+      this.ensurePrivacy(() => {
+        wx.setClipboardData({
+          data: json,
+          success: () => finish('备份内容已复制到剪贴板'),
+          fail: err => {
+            if (P.isPrivacyError(err)) return;
+            this.toast('导出失败');
+          },
+        });
       });
     };
     try {
@@ -917,30 +991,42 @@ Page({
   },
 
   importJson() {
-    if (typeof wx.chooseMessageFile !== 'function') {
-      this.toast('当前微信版本不支持选择文件，请用剪贴板导入');
-      return;
-    }
-    wx.chooseMessageFile({
-      count: 1,
-      type: 'file',
-      extension: ['json', 'qdbak'],
-      success: res => {
-        const file = res.tempFiles && res.tempFiles[0];
-        if (!file) return;
-        try {
-          const content = wx.getFileSystemManager().readFileSync(file.path, 'utf8');
-          this.handleImportText(content);
-        } catch (e) {
-          this.toast('文件读取失败');
-        }
-      },
+    this.ensurePrivacy(() => {
+      if (typeof wx.chooseMessageFile !== 'function') {
+        this.toast('当前微信版本不支持选择文件，请用剪贴板导入');
+        return;
+      }
+      wx.chooseMessageFile({
+        count: 1,
+        type: 'file',
+        extension: ['json', 'qdbak'],
+        success: res => {
+          const file = res.tempFiles && res.tempFiles[0];
+          if (!file) return;
+          try {
+            const content = wx.getFileSystemManager().readFileSync(file.path, 'utf8');
+            this.handleImportText(content);
+          } catch (e) {
+            this.toast('文件读取失败');
+          }
+        },
+        fail: err => {
+          if (P.isPrivacyError(err)) return;
+          this.toast('选择文件失败');
+        },
+      });
     });
   },
 
   importClipboard() {
-    wx.getClipboardData({
-      success: res => this.handleImportText(res.data),
+    this.ensurePrivacy(() => {
+      wx.getClipboardData({
+        success: res => this.handleImportText(res.data),
+        fail: err => {
+          if (P.isPrivacyError(err)) return;
+          this.toast('读取剪贴板失败');
+        },
+      });
     });
   },
 

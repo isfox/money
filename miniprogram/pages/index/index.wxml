@@ -926,6 +926,18 @@
     </view>
   </view>
 
+  <!-- ==================== 隐私授权弹窗 ==================== -->
+  <view class="mask privacy-mask" wx:if="{{privacy.show}}" catchtap="noop">
+    <view class="privacy-dialog">
+      <view class="privacy-title">隐私保护提示</view>
+      <view class="privacy-text">复制模板、选择聊天文件、读取或复制剪贴板会用到你的剪贴板或你选中的文件。使用前请阅读并同意<text class="privacy-link" bindtap="openPrivacyContract">{{privacy.contractName}}</text>。相关内容仅在本机处理，不会上传。</view>
+      <view class="privacy-ops">
+        <view class="btn ghost flex1" bindtap="onRejectPrivacy">暂不同意</view>
+        <button class="btn primary flex1 privacy-agree" id="agree-btn" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="onAgreePrivacy">同意并继续</button>
+      </view>
+    </view>
+  </view>
+
   <!-- ==================== Toast ==================== -->
   <view class="toast {{toast.show ? 'show' : ''}}">{{toast.msg}}</view>
 </view>

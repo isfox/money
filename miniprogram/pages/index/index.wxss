@@ -1390,6 +1390,37 @@ view, text, input, picker, scroll-view, image {
 .sheet-foot .btn { margin-right: 10px; }
 .sheet-foot .btn:last-child { margin-right: 0; }
 
+/* ---------- 隐私授权弹窗 ---------- */
+.privacy-mask {
+  z-index: 60;
+  align-items: center;
+  padding: 24px;
+}
+.privacy-dialog {
+  width: 100%;
+  max-width: 420px;
+  background: linear-gradient(180deg, #FFFEFB 0%, #FCF9F2 100%);
+  border-radius: 20px;
+  padding: 22px 20px 18px;
+  box-shadow: 0 16px 44px rgba(12, 20, 35, .24);
+}
+.privacy-title { font-size: 16px; font-weight: 750; color: var(--ink); margin-bottom: 10px; }
+.privacy-text { font-size: 13px; color: var(--ink-2); line-height: 1.75; }
+.privacy-link { color: #1B2B4A; font-weight: 700; text-decoration: underline; }
+.privacy-ops { display: flex; margin-top: 18px; }
+.privacy-ops .btn { margin-right: 10px; }
+.privacy-ops .btn:last-child { margin-right: 0; }
+.privacy-agree {
+  margin: 0;
+  padding: 11px 14px;
+  line-height: 1.2;
+  font-size: 14px;
+  font-weight: 650;
+  border-radius: 14px;
+  overflow: visible;
+}
+.privacy-agree::after { border: none; }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;
